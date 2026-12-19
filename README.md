@@ -16,6 +16,7 @@
 - **Local Settings Modal:** Clean built-in UI to save, validate, update, or delete your Android token locally, with automatic session-type validation.
 - **Smart Circuit Breaker & Throttling:** Serialized request queue (`350ms` spacing), automatic pause on expired tokens (`HTTP 401/403`), and a 60-second cooldown on rate limits (`HTTP 429`).
 - **Multi-Language Placeholder Detection:** Works across 9 Instagram Web UI languages (English, Arabic, Spanish, French, German, Portuguese, Italian, Turkish, and Russian).
+- **Automatic Update Detection:** Checks GitHub Releases (`api.github.com`) every 12 hours with SemVer comparison, a non-intrusive toast notification, per-version dismiss tracking, manual check buttons (in the settings modal and UserScript menu), and `@updateURL` / `@downloadURL` support.
 
 ---
 
@@ -95,7 +96,7 @@ Using an HTTPS inspection proxy such as **HTTP Toolkit** on a rooted Android dev
 > **Never share your `Bearer IGT:2:...` token or commit it to GitHub.** Treat it exactly like a live login session cookie for your Instagram account.
 
 - **Local-Only Storage:** Your token is stored strictly inside your browser's local UserScript storage (`GM_setValue`).
-- **No Third-Party Servers:** `@connect` is restricted exclusively to `i.instagram.com` and `www.instagram.com`.
+- **No Third-Party Servers:** `@connect` is restricted exclusively to `i.instagram.com`, `www.instagram.com`, and `api.github.com` (the latter is used strictly for anonymous release version checks; your token is never sent to GitHub).
 - **Zero Console Logging:** The script never prints your token or `sessionid` to the developer console.
 - **One-Click Revocation:** You can remove the saved token anytime via the **Delete Token** button in the settings modal, or invalidate it completely by logging out of the Instagram Android app or changing your password.
 
