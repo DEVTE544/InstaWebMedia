@@ -1,12 +1,7 @@
 # InstaWebMedia
 ### Restore Comment Photos & Media on Instagram Web
 
-[العربية](https://www.google.com/search?q=.%2FREADME.md) | **English**
-
-
-
-
-
+[العربية](https://github.com/DEVTE544/InstaWebMedia/blob/main/README_AR.md) | **English**
 
 **InstaWebMedia** is an open-source browser UserScript that restores and renders **attached photos, GIFs, and stickers inside Instagram Web comments** (`www.instagram.com`), replacing the default *"Photo available on the app"* placeholder text.
 
@@ -48,8 +43,8 @@ On desktop browsers, `www.instagram.com` strips photo attachments from comment A
 
 - Any modern desktop browser (Chrome, Edge, Firefox, Brave, etc.).
 - A UserScript manager extension:
-  - [Tampermonkey](https://www.google.com/search?q=https%3A%2F%2Fwww.tampermonkey.net%2F) (recommended)
-  - or [Violentmonkey](https://www.google.com/search?q=https%3A%2F%2Fviolentmonkey.github.io%2F)
+  - [Tampermonkey](https://www.tampermonkey.net/) (recommended)
+  - or [Violentmonkey](https://violentmonkey.github.io/)
 - An Android Instagram `Authorization: Bearer IGT:2:...` token captured from your own Android device or emulator.
 
 ---
@@ -59,12 +54,12 @@ On desktop browsers, `www.instagram.com` strips photo attachments from comment A
 ### Option 1: One-Click Install (Recommended)
 1. Install **Tampermonkey** or **Violentmonkey** in your browser.
 2. Open the direct raw script link:
-   - [Install instagram-comment-images.user.js](https://www.google.com/search?q=https%3A%2F%2Fraw.githubusercontent.com%2FDEVTE544%2FInstaWebMedia%2Fmain%2Finstagram-comment-images.user.js)
+   - [Install instagram-comment-images.user.js](https://raw.githubusercontent.com/DEVTE544/InstaWebMedia/main/instagram-comment-images.user.js)
 3. Click **Install** when prompted by your UserScript manager.
 
 ### Option 2: Manual Install
 1. Open the **Tampermonkey** dashboard and click **Create a new script** (`+`).
-2. Replace the default template with the full contents of [instagram-comment-images.user.js](https://www.google.com/search?q=.%2Finstagram-comment-images.user.js).
+2. Replace the default template with the full contents of [instagram-comment-images.user.js](./instagram-comment-images.user.js).
 3. Press `Ctrl + S` to save.
 
 ---
@@ -125,4 +120,4 @@ This project is **unofficial** and is not affiliated with, endorsed by, or conne
 
 ## License
 
-Released under the **MIT License**. Contributions, issues, and pull requests are welcome at [DEVTE544/InstaWebMedia](https://github.com/DEVTE544/InstaWebMedia).
+Released under the [**MIT License**](https://github.com/DEVTE544/InstaWebMedia/blob/main/LICENSE). Contributions, issues, and pull requests are welcome at [DEVTE544/InstaWebMedia](https://github.com/DEVTE544/InstaWebMedia).
