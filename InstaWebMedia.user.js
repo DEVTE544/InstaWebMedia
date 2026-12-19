@@ -6,7 +6,7 @@
 // @supportURL   https://github.com/DEVTE544/InstaWebMedia/issues
 // @updateURL    https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js
 // @downloadURL  https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js
-// @version      3.2.0
+// @version      3.3.0
 // @description  Restores and renders comment photos, GIFs, and media on Instagram Web using the Android comments endpoint (i.instagram.com) with isolated Bearer IGT:2 authentication, pagination, and a built-in settings modal.
 // @description:ar إظهار الصور والوسائط داخل تعليقات إنستغرام على الويب عبر نقطة تعليقات الأندرويد (i.instagram.com) مع توكن Bearer IGT:2 معزول عن كوكيز المتصفح، ودعم ترقيم الصفحات وواجهة إعدادات محلية.
 // @author       Gemini
@@ -34,7 +34,8 @@
   // 1. CONFIGURATION & CONSTANTS
   // ============================================================================
   const CONFIG = {
-    VERSION: '3.2.0',
+    VERSION: '3.3.0',
+    DEFAULT_LANG: 'en',
     GITHUB_LATEST_API: 'https://api.github.com/repos/DEVTE544/InstaWebMedia/releases/latest',
     DOWNLOAD_URL: 'https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js',
     RELEASES_URL: 'https://github.com/DEVTE544/InstaWebMedia/releases/latest',
@@ -48,6 +49,7 @@
     STORAGE_KEY_ONBOARDED: 'igcm_onboarded_v1',
     STORAGE_KEY_LAST_UPDATE_CHECK: 'igcm_last_update_check_v1',
     STORAGE_KEY_SKIPPED_VERSION: 'igcm_skipped_version_v1',
+    STORAGE_KEY_LANG: 'igcm_ui_lang_v1',
     MAX_CACHE_SIZE: 3000,
     MAX_PAGES_PER_POST: 6,
     OBSERVER_DEBOUNCE_MS: 150,
@@ -133,6 +135,7 @@
   let rateLimitUntil = 0;
   let consecutiveFailures = 0;
   let hasAutoPromptedExpired = false;
+  let lastUpdateToastInfo = null;
 
   let activeFetchCount = 0;
   let lastRequestTimestamp = 0;
@@ -296,6 +299,164 @@
     }
 
     scheduleScan();
+  }
+
+  // ============================================================================
+  // 3.5. LOCALIZATION (EN DEFAULT / AR) & DIRECTION HELPERS
+  // ============================================================================
+  const UI_STRINGS = {
+    en: {
+      modalTitleFirstRun: 'Welcome to InstaWebMedia (v{version})',
+      modalTitleExpired: 'Token Expired — InstaWebMedia',
+      modalTitleSettings: 'InstaWebMedia Settings (v{version})',
+      modalDesc:
+        'Paste the authorization header value from the Instagram Android app (starts with Bearer IGT:2:...). Your token is stored locally in your UserScript manager and sent to i.instagram.com isolated from browser cookies.',
+      statusExpired:
+        'Your current Android token has expired or was logged out — please paste a new token to resume loading comment photos.',
+      statusFirstRun:
+        'First-time setup: enter your Android token once to enable automatic comment photo loading.',
+      sessionAndroid: 'Android session (:5:)',
+      sessionTypeOther: 'Session type :{type}:',
+      sessionReady: 'Ready',
+      statusActive: 'Status: Active (ID: {id} • {type})',
+      statusInactive: 'Status: Inactive — No Android token saved yet.',
+      inputPlaceholder: 'Bearer IGT:2:...',
+      btnSave: 'Save & Enable',
+      btnCheckUpdates: 'Check for Updates',
+      btnDelete: 'Delete Token',
+      btnLater: 'Later',
+      btnClose: 'Close',
+      msgEmptyToken: 'Please paste a token first.',
+      msgInvalidToken:
+        'Invalid token format. Make sure to copy the full value starting with Bearer IGT:2:...',
+      msgWrongSessionType:
+        'Warning: Session type (:{type}:) is not an Android session (:5:) and may be rejected. Saved anyway.',
+      msgCheckingUpdates: 'Checking for updates...',
+      msgUpdateCheckFailed: 'Could not connect to GitHub to check for updates.',
+      msgUpdateAvailablePrefix: 'New version available (v{version}) — ',
+      msgUpdateNow: 'Update Now',
+      msgUpToDate: 'You are using the latest version (v{version}).',
+      warnTokenExpired:
+        'Android token expired or logged out. Update it from the script settings.',
+      warnRateLimited: 'Requests temporarily rate-limited (HTTP 429) for 60 seconds.',
+      warnConsecutiveFailures: 'Temporarily paused after 3 consecutive errors.',
+      lightboxOpenFull: 'Open Full Size',
+      lightboxClose: 'Close ✕',
+      pillExpired: 'Update Token',
+      pillEnable: 'Enable Photos',
+      toastTitleAvailable: 'New InstaWebMedia update available (v{version})',
+      toastTitleUpToDate: 'InstaWebMedia is up to date (v{version})',
+      toastBodyAvailable:
+        'You are on v{current}. Click "Update Now" to install the new release via your UserScript manager.',
+      toastBodyUpToDate: 'You are running the latest published release on GitHub.',
+      toastDetails: 'Details',
+      toastDismiss: 'Dismiss',
+      menuSettings: 'Comment Media Token Settings',
+      menuCheckUpdates: 'Check for Updates',
+      langToggleAria: 'Switch interface language',
+    },
+    ar: {
+      modalTitleFirstRun: 'مرحبًا بك في InstaWebMedia (v{version})',
+      modalTitleExpired: 'انتهت صلاحية التوكن — InstaWebMedia',
+      modalTitleSettings: 'إعدادات InstaWebMedia (v{version})',
+      modalDesc:
+        'الصق قيمة ترويسة authorization من تطبيق إنستغرام على أندرويد (تبدأ بـ Bearer IGT:2:...). يُحفظ التوكن محليًا داخل مدير السكربتات فقط ويُرسل إلى i.instagram.com بعزل كامل عن كوكيز المتصفح.',
+      statusExpired:
+        'انتهت صلاحية توكن الأندرويد الحالي أو تم تسجيل الخروج — يرجى لصق توكن جديد لمتابعة عرض الصور.',
+      statusFirstRun:
+        'الإعداد الأولي: أدخل توكن الأندرويد مرة واحدة لتفعيل عرض صور التعليقات تلقائيًا.',
+      sessionAndroid: 'جلسة أندرويد (:5:)',
+      sessionTypeOther: 'نوع الجلسة :{type}:',
+      sessionReady: 'جاهز',
+      statusActive: 'الحالة: مُفعّل (المعرّف: {id} • {type})',
+      statusInactive: 'الحالة: غير مُفعّل — لم يتم حفظ توكن أندرويد بعد.',
+      inputPlaceholder: 'Bearer IGT:2:...',
+      btnSave: 'حفظ وتفعيل',
+      btnCheckUpdates: 'فحص التحديثات',
+      btnDelete: 'حذف التوكن',
+      btnLater: 'لاحقًا',
+      btnClose: 'إغلاق',
+      msgEmptyToken: 'يرجى لصق التوكن أولاً.',
+      msgInvalidToken:
+        'صيغة التوكن غير صالحة. تأكد من نسخ القيمة الكاملة التي تبدأ بـ Bearer IGT:2:...',
+      msgWrongSessionType:
+        'تنبيه: نوع الجلسة (:{type}:) ليس جلسة أندرويد (:5:) وقد يرفضه الخادم. تم الحفظ على أي حال.',
+      msgCheckingUpdates: 'جارٍ التحقق من وجود تحديثات...',
+      msgUpdateCheckFailed: 'تعذّر الاتصال بـ GitHub للتحقق من التحديثات.',
+      msgUpdateAvailablePrefix: 'يتوفر إصدار جديد (v{version}) — ',
+      msgUpdateNow: 'تحديث الآن',
+      msgUpToDate: 'أنت تستخدم أحدث إصدار (v{version}).',
+      warnTokenExpired:
+        'انتهت صلاحية توكن الأندرويد أو تم تسجيل الخروج. حدّثه من إعدادات الإضافة.',
+      warnRateLimited: 'تم تقييد الطلبات مؤقتًا (HTTP 429) لمدة 60 ثانية.',
+      warnConsecutiveFailures: 'توقف مؤقت بعد 3 أخطاء متتالية.',
+      lightboxOpenFull: 'فتح بالحجم الكامل',
+      lightboxClose: 'إغلاق ✕',
+      pillExpired: 'تحديث التوكن',
+      pillEnable: 'تفعيل الصور',
+      toastTitleAvailable: 'تحديث جديد متوفر لـ InstaWebMedia (v{version})',
+      toastTitleUpToDate: 'InstaWebMedia محدّث بالكامل (v{version})',
+      toastBodyAvailable:
+        'إصدارك الحالي v{current}. اضغط «تحديث الآن» لتثبيت الإصدار الجديد عبر مدير السكربتات.',
+      toastBodyUpToDate: 'أنت تستخدم أحدث إصدار منشور على GitHub حاليًا.',
+      toastDetails: 'التفاصيل',
+      toastDismiss: 'تجاهل',
+      menuSettings: 'إعدادات توكن صور التعليقات',
+      menuCheckUpdates: 'التحقق من وجود تحديثات',
+      langToggleAria: 'تبديل لغة الواجهة',
+    },
+  };
+
+  function getUiLang() {
+    const saved = safeGmGet(CONFIG.STORAGE_KEY_LANG, CONFIG.DEFAULT_LANG);
+    return saved === 'ar' ? 'ar' : 'en';
+  }
+
+  function getUiDir(lang = getUiLang()) {
+    return lang === 'ar' ? 'rtl' : 'ltr';
+  }
+
+  function setUiLang(lang) {
+    const next = lang === 'ar' ? 'ar' : 'en';
+    safeGmSet(CONFIG.STORAGE_KEY_LANG, next);
+    return next;
+  }
+
+  function t(key, vars = {}) {
+    const lang = getUiLang();
+    const dict = UI_STRINGS[lang] || UI_STRINGS.en;
+    let str = dict[key] ?? UI_STRINGS.en[key] ?? key;
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replaceAll(`{${k}}`, String(v));
+    }
+    return str;
+  }
+
+  function syncLocalizedUi() {
+    const lang = getUiLang();
+    const dir = getUiDir(lang);
+
+    const pills = document.querySelectorAll('.igcm-auth-pill');
+    for (const pill of pills) {
+      const expired = pill.dataset.igcmExpired === '1' || pill.classList.contains('igcm-expired');
+      pill.dir = dir;
+      pill.lang = lang;
+      pill.textContent = expired ? t('pillExpired') : t('pillEnable');
+    }
+
+    if (lastUpdateToastInfo && document.querySelector('.igcm-update-toast')) {
+      showUpdateToast(lastUpdateToastInfo);
+    }
+
+    const lightbox = document.querySelector('.igcm-lightbox');
+    if (lightbox) {
+      lightbox.dir = dir;
+      lightbox.lang = lang;
+      const openLink = lightbox.querySelector('.igcm-lightbox-bar a.igcm-lb-btn');
+      const closeBtn = lightbox.querySelector('.igcm-lightbox-bar button.igcm-lb-btn');
+      if (openLink) openLink.textContent = t('lightboxOpenFull');
+      if (closeBtn) closeBtn.textContent = t('lightboxClose');
+    }
   }
 
   // ============================================================================
@@ -877,10 +1038,7 @@
     if (!res || res.__error) {
       const reason = res?.__error || 'unknown_error';
       if (reason === 'token_expired') {
-        warnOnce(
-          'token_expired',
-          'انتهت صلاحية توكن الأندرويد أو تم تسجيل الخروج. حدّثه من إعدادات الإضافة.'
-        );
+        warnOnce('token_expired', t('warnTokenExpired'));
         if (!hasAutoPromptedExpired && !document.querySelector('.igcm-modal-backdrop')) {
           hasAutoPromptedExpired = true;
           openSettingsModal({ reason: 'token_expired' });
@@ -890,12 +1048,12 @@
       }
       if (reason === 'rate_limited') {
         rateLimitUntil = Date.now() + CONFIG.RATE_LIMIT_COOLDOWN_MS;
-        warnOnce('rate_limited', 'تم تقييد الطلبات مؤقتًا (HTTP 429) لمدة 60 ثانية.');
+        warnOnce('rate_limited', t('warnRateLimited'));
         return null;
       }
       consecutiveFailures++;
       if (consecutiveFailures >= 3) {
-        warnOnce(reason, 'توقف مؤقت بعد 3 أخطاء متتالية.');
+        warnOnce(reason, t('warnConsecutiveFailures'));
       }
       return null;
     }
@@ -1288,26 +1446,67 @@
         border-radius: 14px;
         padding: 20px;
         box-sizing: border-box;
-        direction: rtl;
+        text-align: start;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
       }
+      .igcm-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 10px;
+      }
       .igcm-modal h3 {
-        margin: 0 0 8px;
+        margin: 0;
         font-size: 16px;
         font-weight: 700;
+        line-height: 1.35;
+        text-align: start;
+        unicode-bidi: isolate;
+      }
+      .igcm-lang-switch {
+        display: inline-flex;
+        direction: ltr;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 8px;
+        overflow: hidden;
+        flex-shrink: 0;
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .igcm-lang-btn {
+        padding: 4px 9px;
+        border: none;
+        background: transparent;
+        color: #c8ccd0;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        cursor: pointer;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+      .igcm-lang-btn:hover {
+        color: #fff;
+        background: rgba(255, 255, 255, 0.1);
+      }
+      .igcm-lang-btn.active {
+        background: #0095f6;
+        color: #fff;
       }
       .igcm-modal p {
         margin: 0 0 12px;
         font-size: 13px;
         line-height: 1.55;
         color: #c8ccd0;
+        text-align: start;
       }
       .igcm-modal-status {
         padding: 9px 12px;
         border-radius: 9px;
         font-size: 12.5px;
+        line-height: 1.5;
         margin-bottom: 14px;
+        text-align: start;
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.1);
       }
@@ -1331,18 +1530,23 @@
         color: #fff;
         font-size: 13px;
         direction: ltr;
+        text-align: left;
+        unicode-bidi: isolate;
         margin-bottom: 10px;
       }
       .igcm-modal-msg {
         min-height: 18px;
         font-size: 12px;
+        line-height: 1.45;
         margin-bottom: 10px;
+        text-align: start;
         color: #f39c12;
       }
       .igcm-modal-actions {
         display: flex;
         gap: 8px;
         justify-content: flex-start;
+        align-items: center;
         flex-wrap: wrap;
       }
       .igcm-btn-primary {
@@ -1395,7 +1599,7 @@
       .igcm-update-toast {
         position: fixed;
         bottom: 20px;
-        left: 20px;
+        right: 20px;
         z-index: 2147483646;
         width: 320px;
         max-width: calc(100vw - 32px);
@@ -1405,22 +1609,32 @@
         border-radius: 12px;
         padding: 14px 16px;
         box-sizing: border-box;
-        direction: rtl;
+        text-align: start;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
         animation: igcm-fadein 0.2s ease;
+      }
+      .igcm-update-toast[dir="rtl"] {
+        left: 20px;
+        right: auto;
+      }
+      .igcm-update-toast[dir="ltr"] {
+        right: 20px;
+        left: auto;
       }
       .igcm-update-toast-title {
         font-size: 13.5px;
         font-weight: 700;
         margin: 0 0 6px;
         color: #fff;
+        text-align: start;
       }
       .igcm-update-toast-body {
         font-size: 12.5px;
         line-height: 1.5;
         color: #c8ccd0;
         margin: 0 0 12px;
+        text-align: start;
       }
       .igcm-update-toast-actions {
         display: flex;
@@ -1480,48 +1694,42 @@
     const modal = document.createElement('div');
     modal.className = 'igcm-modal';
 
+    const header = document.createElement('div');
+    header.className = 'igcm-modal-header';
+
     const title = document.createElement('h3');
-    if (reason === 'first_run') {
-      title.textContent = `مرحبًا بك في InstaWebMedia (v${CONFIG.VERSION})`;
-    } else if (reason === 'token_expired') {
-      title.textContent = `انتهت صلاحية التوكن — InstaWebMedia`;
-    } else {
-      title.textContent = `إعدادات InstaWebMedia (v${CONFIG.VERSION})`;
-    }
+
+    const langSwitch = document.createElement('div');
+    langSwitch.className = 'igcm-lang-switch';
+    langSwitch.setAttribute('role', 'group');
+
+    const enBtn = document.createElement('button');
+    enBtn.type = 'button';
+    enBtn.className = 'igcm-lang-btn';
+    enBtn.textContent = 'EN';
+    enBtn.dataset.lang = 'en';
+
+    const arBtn = document.createElement('button');
+    arBtn.type = 'button';
+    arBtn.className = 'igcm-lang-btn';
+    arBtn.textContent = 'AR';
+    arBtn.dataset.lang = 'ar';
+
+    langSwitch.appendChild(enBtn);
+    langSwitch.appendChild(arBtn);
+    header.appendChild(title);
+    header.appendChild(langSwitch);
 
     const desc = document.createElement('p');
-    desc.textContent =
-      'الصق قيمة ترويسة authorization من تطبيق إنستغرام على أندرويد (تبدأ بـ Bearer IGT:2:...). يُحفظ التوكن محليًا داخل مدير السكربتات فقط ويُرسل إلى i.instagram.com بعزل كامل عن كوكيز المتصفح.';
 
     const statusBox = document.createElement('div');
     statusBox.className = 'igcm-modal-status';
-    if (reason === 'token_expired' || apiBlockedReason === 'token_expired') {
-      statusBox.classList.add('warn');
-      statusBox.textContent =
-        'انتهت صلاحية توكن الأندرويد الحالي أو تم تسجيل الخروج — يرجى لصق توكن جديد لمتابعة عرض الصور.';
-    } else if (reason === 'first_run') {
-      statusBox.classList.add('warn');
-      statusBox.textContent =
-        'الإعداد الأولي: أدخل توكن الأندرويد مرة واحدة لتفعيل عرض صور التعليقات تلقائيًا.';
-    } else if (auth && auth.validFormat) {
-      statusBox.classList.add('ok');
-      const typeLabel =
-        auth.sessionClientType === '5'
-          ? 'جلسة أندرويد (:5:)'
-          : auth.sessionClientType
-            ? `نوع الجلسة :${auth.sessionClientType}:`
-            : 'جاهز';
-      statusBox.textContent = `الحالة: مُفعّل (المعرّف: ${auth.dsUserId} • ${typeLabel})`;
-    } else {
-      statusBox.classList.add('warn');
-      statusBox.textContent = 'الحالة: غير مُفعّل — لم يتم حفظ توكن أندرويد بعد.';
-    }
 
     const input = document.createElement('input');
     input.type = 'password';
+    input.dir = 'ltr';
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.placeholder = 'Bearer IGT:2:...';
 
     const msg = document.createElement('div');
     msg.className = 'igcm-modal-msg';
@@ -1532,22 +1740,102 @@
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'igcm-btn-primary';
-    saveBtn.textContent = 'حفظ وتفعيل';
 
     const updateBtn = document.createElement('button');
     updateBtn.type = 'button';
     updateBtn.className = 'igcm-btn-ghost';
-    updateBtn.textContent = 'فحص التحديثات';
 
     const deleteBtn = document.createElement('button');
     deleteBtn.type = 'button';
     deleteBtn.className = 'igcm-btn-danger';
-    deleteBtn.textContent = 'حذف التوكن';
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'igcm-btn-secondary';
-    closeBtn.textContent = reason === 'first_run' ? 'لاحقًا' : 'إغلاق';
+
+    let msgState = null;
+
+    function renderModalMsg() {
+      msg.innerHTML = '';
+      if (!msgState) return;
+      msg.style.color = msgState.color || '#f39c12';
+      if (msgState.kind === 'update_available') {
+        const txt = document.createElement('span');
+        txt.textContent = t('msgUpdateAvailablePrefix', { version: msgState.latestVersion });
+        const link = document.createElement('a');
+        link.href = msgState.downloadUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.style.color = '#5ab6ff';
+        link.style.fontWeight = '700';
+        link.textContent = t('msgUpdateNow');
+        msg.appendChild(txt);
+        msg.appendChild(link);
+      } else {
+        msg.textContent = t(msgState.key, msgState.vars || {});
+      }
+    }
+
+    function applyModalLanguage() {
+      const lang = getUiLang();
+      const dir = getUiDir(lang);
+      modal.dir = dir;
+      modal.lang = lang;
+      langSwitch.setAttribute('aria-label', t('langToggleAria'));
+
+      enBtn.classList.toggle('active', lang === 'en');
+      enBtn.setAttribute('aria-pressed', String(lang === 'en'));
+      arBtn.classList.toggle('active', lang === 'ar');
+      arBtn.setAttribute('aria-pressed', String(lang === 'ar'));
+
+      if (reason === 'first_run') {
+        title.textContent = t('modalTitleFirstRun', { version: CONFIG.VERSION });
+      } else if (reason === 'token_expired') {
+        title.textContent = t('modalTitleExpired');
+      } else {
+        title.textContent = t('modalTitleSettings', { version: CONFIG.VERSION });
+      }
+
+      desc.textContent = t('modalDesc');
+
+      statusBox.classList.remove('ok', 'warn');
+      if (reason === 'token_expired' || apiBlockedReason === 'token_expired') {
+        statusBox.classList.add('warn');
+        statusBox.textContent = t('statusExpired');
+      } else if (reason === 'first_run') {
+        statusBox.classList.add('warn');
+        statusBox.textContent = t('statusFirstRun');
+      } else if (auth && auth.validFormat) {
+        statusBox.classList.add('ok');
+        const typeLabel =
+          auth.sessionClientType === '5'
+            ? t('sessionAndroid')
+            : auth.sessionClientType
+              ? t('sessionTypeOther', { type: auth.sessionClientType })
+              : t('sessionReady');
+        statusBox.textContent = t('statusActive', { id: `\u2066${auth.dsUserId}\u2069`, type: typeLabel });
+      } else {
+        statusBox.classList.add('warn');
+        statusBox.textContent = t('statusInactive');
+      }
+
+      input.placeholder = t('inputPlaceholder');
+      saveBtn.textContent = t('btnSave');
+      updateBtn.textContent = t('btnCheckUpdates');
+      deleteBtn.textContent = t('btnDelete');
+      closeBtn.textContent = reason === 'first_run' ? t('btnLater') : t('btnClose');
+      renderModalMsg();
+    }
+
+    const switchLanguage = (lang) => {
+      if (getUiLang() === lang) return;
+      setUiLang(lang);
+      applyModalLanguage();
+      syncLocalizedUi();
+    };
+
+    enBtn.addEventListener('click', () => switchLanguage('en'));
+    arBtn.addEventListener('click', () => switchLanguage('ar'));
 
     const close = () => {
       input.value = '';
@@ -1561,17 +1849,24 @@
     saveBtn.addEventListener('click', () => {
       const normalized = normalizeAndroidBearer(input.value);
       if (!normalized) {
-        msg.textContent = 'يرجى لصق التوكن أولاً.';
+        msgState = { kind: 'text', key: 'msgEmptyToken', color: '#f39c12' };
+        renderModalMsg();
         return;
       }
       const meta = parseAndroidBearerMeta(normalized);
       if (!meta.validFormat) {
-        msg.textContent =
-          'صيغة التوكن غير صالحة. تأكد من نسخ القيمة الكاملة التي تبدأ بـ Bearer IGT:2:...';
+        msgState = { kind: 'text', key: 'msgInvalidToken', color: '#f39c12' };
+        renderModalMsg();
         return;
       }
       if (meta.sessionClientType && meta.sessionClientType !== '5') {
-        msg.textContent = `تنبيه: نوع الجلسة (:${meta.sessionClientType}:) ليس جلسة أندرويد (:5:) وقد يرفضه الخادم. تم الحفظ على أي حال.`;
+        msgState = {
+          kind: 'text',
+          key: 'msgWrongSessionType',
+          vars: { type: meta.sessionClientType },
+          color: '#f39c12',
+        };
+        renderModalMsg();
       }
       safeGmSet(CONFIG.STORAGE_KEY_BEARER, normalized);
       safeGmSet(CONFIG.STORAGE_KEY_ONBOARDED, '1');
@@ -1582,30 +1877,29 @@
 
     updateBtn.addEventListener('click', async () => {
       updateBtn.disabled = true;
-      msg.style.color = '#5ab6ff';
-      msg.textContent = 'جارٍ التحقق من وجود تحديثات...';
+      msgState = { kind: 'text', key: 'msgCheckingUpdates', color: '#5ab6ff' };
+      renderModalMsg();
       const result = await checkForUpdates({ force: true, showToast: false });
       updateBtn.disabled = false;
       if (!result) {
-        msg.style.color = '#ff7f8a';
-        msg.textContent = 'تعذّر الاتصال بـ GitHub للتحقق من التحديثات.';
+        msgState = { kind: 'text', key: 'msgUpdateCheckFailed', color: '#ff7f8a' };
+        renderModalMsg();
       } else if (result.hasUpdate) {
-        msg.style.color = '#7bed9f';
-        msg.innerHTML = '';
-        const txt = document.createElement('span');
-        txt.textContent = `يتوفر إصدار جديد (v${result.latestVersion}) — `;
-        const link = document.createElement('a');
-        link.href = result.downloadUrl;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.style.color = '#5ab6ff';
-        link.style.fontWeight = '700';
-        link.textContent = 'تحديث الآن';
-        msg.appendChild(txt);
-        msg.appendChild(link);
+        msgState = {
+          kind: 'update_available',
+          latestVersion: result.latestVersion,
+          downloadUrl: result.downloadUrl,
+          color: '#7bed9f',
+        };
+        renderModalMsg();
       } else {
-        msg.style.color = '#7bed9f';
-        msg.textContent = `أنت تستخدم أحدث إصدار (v${CONFIG.VERSION}).`;
+        msgState = {
+          kind: 'text',
+          key: 'msgUpToDate',
+          vars: { version: CONFIG.VERSION },
+          color: '#7bed9f',
+        };
+        renderModalMsg();
       }
     });
 
@@ -1636,13 +1930,14 @@
     if (auth && auth.bearer) actions.appendChild(deleteBtn);
     actions.appendChild(closeBtn);
 
-    modal.appendChild(title);
+    modal.appendChild(header);
     modal.appendChild(desc);
     modal.appendChild(statusBox);
     modal.appendChild(input);
     modal.appendChild(msg);
     modal.appendChild(actions);
     backdrop.appendChild(modal);
+    applyModalLanguage();
     document.body.appendChild(backdrop);
     input.focus();
   }
@@ -1653,6 +1948,8 @@
 
     const overlay = document.createElement('div');
     overlay.className = 'igcm-lightbox';
+    overlay.dir = getUiDir();
+    overlay.lang = getUiLang();
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
 
@@ -1684,12 +1981,12 @@
     openLink.href = media.url;
     openLink.target = '_blank';
     openLink.rel = 'noopener noreferrer';
-    openLink.textContent = 'فتح بالحجم الكامل';
+    openLink.textContent = t('lightboxOpenFull');
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'igcm-lb-btn';
-    closeBtn.textContent = 'إغلاق ✕';
+    closeBtn.textContent = t('lightboxClose');
 
     const close = () => {
       overlay.remove();
@@ -1761,8 +2058,11 @@
     span.dataset.igcmPending = '1';
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.dir = getUiDir();
+    btn.lang = getUiLang();
+    btn.dataset.igcmExpired = expired ? '1' : '0';
     btn.className = expired ? 'igcm-auth-pill igcm-expired' : 'igcm-auth-pill';
-    btn.textContent = expired ? 'تحديث التوكن' : 'تفعيل الصور';
+    btn.textContent = expired ? t('pillExpired') : t('pillEnable');
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1909,21 +2209,27 @@
     const existing = document.querySelector('.igcm-update-toast');
     if (existing) existing.remove();
 
+    lastUpdateToastInfo = info;
+    const lang = getUiLang();
+    const dir = getUiDir(lang);
+
     const toast = document.createElement('div');
     toast.className = 'igcm-update-toast';
+    toast.dir = dir;
+    toast.lang = lang;
     toast.setAttribute('role', 'status');
 
     const title = document.createElement('div');
     title.className = 'igcm-update-toast-title';
     title.textContent = info.hasUpdate
-      ? `تحديث جديد متوفر لـ InstaWebMedia (v${info.latestVersion})`
-      : `InstaWebMedia محدّث بالكامل (v${CONFIG.VERSION})`;
+      ? t('toastTitleAvailable', { version: info.latestVersion })
+      : t('toastTitleUpToDate', { version: CONFIG.VERSION });
 
     const body = document.createElement('div');
     body.className = 'igcm-update-toast-body';
     body.textContent = info.hasUpdate
-      ? `إصدارك الحالي v${CONFIG.VERSION}. اضغط «تحديث الآن» لتثبيت الإصدار الجديد عبر مدير السكربتات.`
-      : 'أنت تستخدم أحدث إصدار منشورة على GitHub حاليًا.';
+      ? t('toastBodyAvailable', { current: CONFIG.VERSION })
+      : t('toastBodyUpToDate');
 
     const actions = document.createElement('div');
     actions.className = 'igcm-update-toast-actions';
@@ -1934,14 +2240,14 @@
       installLink.href = info.downloadUrl;
       installLink.target = '_blank';
       installLink.rel = 'noopener noreferrer';
-      installLink.textContent = 'تحديث الآن';
+      installLink.textContent = t('msgUpdateNow');
 
       const notesLink = document.createElement('a');
       notesLink.className = 'igcm-update-link-sub';
       notesLink.href = info.releaseUrl;
       notesLink.target = '_blank';
       notesLink.rel = 'noopener noreferrer';
-      notesLink.textContent = 'التفاصيل';
+      notesLink.textContent = t('toastDetails');
 
       actions.appendChild(installLink);
       actions.appendChild(notesLink);
@@ -1950,11 +2256,12 @@
     const dismissBtn = document.createElement('button');
     dismissBtn.type = 'button';
     dismissBtn.className = 'igcm-update-dismiss';
-    dismissBtn.textContent = info.hasUpdate ? 'تجاهل' : 'إغلاق';
+    dismissBtn.textContent = info.hasUpdate ? t('toastDismiss') : t('btnClose');
     dismissBtn.addEventListener('click', () => {
       if (info.hasUpdate && info.latestVersion) {
         safeGmSet(CONFIG.STORAGE_KEY_SKIPPED_VERSION, info.latestVersion);
       }
+      lastUpdateToastInfo = null;
       toast.remove();
     });
 
@@ -1965,7 +2272,12 @@
     (document.body || document.documentElement).appendChild(toast);
 
     if (!info.hasUpdate) {
-      setTimeout(() => toast.remove(), 4500);
+      setTimeout(() => {
+        if (toast.isConnected) {
+          lastUpdateToastInfo = null;
+          toast.remove();
+        }
+      }, 4500);
     }
   }
 
@@ -2041,8 +2353,8 @@
   function registerMenu() {
     try {
       if (typeof GM_registerMenuCommand === 'function') {
-        GM_registerMenuCommand('إعدادات توكن صور التعليقات', () => openSettingsModal());
-        GM_registerMenuCommand('التحقق من وجود تحديثات', () => {
+        GM_registerMenuCommand(t('menuSettings'), () => openSettingsModal());
+        GM_registerMenuCommand(t('menuCheckUpdates'), () => {
           checkForUpdates({ force: true, showToast: true, notifyIfUpToDate: true });
         });
       }
