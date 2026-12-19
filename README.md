@@ -7,7 +7,7 @@
 <!-- Language Switcher -->
 <p>
   <a href="./README.md"><img src="https://img.shields.io/badge/Language-English-0095F6?style=for-the-badge" alt="English" /></a>
-  <a href="./README_AR.md"><img src="https://img.shields.io/badge/%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-2B3137?style=for-the-badge" alt="العربية" /></a>
+  <a href="./README_AR.md"><img src="./assets/badges/lang-ar-inactive.svg" alt="العربية" /></a>
 </p>
 
 <!-- Project Badges -->

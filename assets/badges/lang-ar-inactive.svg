@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="28" role="img" aria-label="اللغة: العربية">
+  <title>اللغة: العربية</title>
+  <g shape-rendering="crispEdges">
+    <rect width="74" height="28" fill="#2b3137"/>
+    <rect x="74" width="50" height="28" fill="#555555"/>
+  </g>
+  <g fill="#ffffff" text-anchor="middle" dominant-baseline="central" font-family="'Segoe UI', 'Noto Sans Arabic', Tahoma, Arial, sans-serif" font-size="12" direction="rtl" unicode-bidi="isolate">
+    <text x="37" y="14" font-weight="700">العربية</text>
+    <text x="99" y="14" font-weight="500">اللغة</text>
+  </g>
+</svg>

@@ -7,7 +7,7 @@
 <!-- أزرار تبديل اللغة -->
 <p>
   <a href="./README.md"><img src="https://img.shields.io/badge/Language-English-2B3137?style=for-the-badge" alt="English" /></a>
-  <a href="./README_AR.md"><img src="https://img.shields.io/badge/%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-0095F6?style=for-the-badge" alt="العربية" /></a>
+  <a href="./README_AR.md"><img src="./assets/badges/lang-ar-active.svg" alt="العربية" /></a>
 </p>
 
 <!-- شارات معلومات المشروع -->
@@ -19,9 +19,9 @@
 
 <!-- أزرار الإجراءات الرئيسية -->
 <p>
-  <a href="https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js"><img src="https://img.shields.io/badge/%E2%AC%87_%D8%AA%D8%AB%D8%A8%D9%8A%D8%AA_%2F_%D8%AA%D8%AD%D8%AF%D9%8A%D8%AB-InstaWebMedia.user.js-0095F6?style=for-the-badge" alt="تثبيت / تحديث InstaWebMedia" /></a>
-  <a href="https://github.com/DEVTE544/InstaWebMedia/releases"><img src="https://img.shields.io/badge/%D8%A7%D9%84%D8%A5%D8%B5%D8%AF%D8%A7%D8%B1%D8%A7%D8%AA_%D9%88%D8%A7%D9%84%D8%AA%D8%BA%D9%8A%D9%8A%D8%B1%D8%A7%D8%AA-1F2937?style=for-the-badge&logo=github&logoColor=white" alt="الإصدارات والتغييرات" /></a>
-  <a href="https://github.com/DEVTE544/InstaWebMedia/issues"><img src="https://img.shields.io/badge/%D8%A7%D9%84%D8%A5%D8%A8%D9%84%D8%A7%D8%BA_%D8%B9%D9%86_%D9%85%D8%B4%D9%83%D9%84%D8%A9-ED4956?style=for-the-badge&logo=github&logoColor=white" alt="الإبلاغ عن مشكلة" /></a>
+  <a href="https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js"><img src="./assets/badges/cta-install-ar.svg" alt="تثبيت / تحديث InstaWebMedia" /></a>
+  <a href="https://github.com/DEVTE544/InstaWebMedia/releases"><img src="./assets/badges/cta-releases-ar.svg" alt="الإصدارات والتغييرات" /></a>
+  <a href="https://github.com/DEVTE544/InstaWebMedia/issues"><img src="./assets/badges/cta-issues-ar.svg" alt="الإبلاغ عن مشكلة" /></a>
 </p>
 
 <!-- روابط تنقل سريعة -->
