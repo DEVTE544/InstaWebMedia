@@ -54,12 +54,12 @@
 ### الخيار 1: التثبيت بنقرة واحدة (موصى به)
 1. ثبّت **Tampermonkey** أو **Violentmonkey** في متصفحك.
 2. افتح الرابط المباشر للسكريبت:
-   - [تثبيت instagram-comment-images.user.js](https://raw.githubusercontent.com/DEVTE544/InstaWebMedia/main/instagram-comment-images.user.js)
+   - [تثبيت  InstaWebMedia.user.js](https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js)
 3. انقر على **Install / تثبيت** عند مطالبتك من قِبل مدير السكريبتات.
 
 ### الخيار 2: التثبيت اليدوي
 1. افتح لوحة تحكم **Tampermonkey** وانقر على **إنشاء سكريبت جديد** (`+`).
-2. استبدل القالب الافتراضي بالمحتوى الكامل لملف [instagram-comment-images.user.js](./instagram-comment-images.user.js).
+2. استبدل القالب الافتراضي بالمحتوى الكامل لملف [InstaWebMedia.user.js](https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js).
 3. اضغط `Ctrl + S` للحفظ.
 
 ---
