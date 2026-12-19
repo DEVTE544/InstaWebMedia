@@ -54,12 +54,12 @@ On desktop browsers, `www.instagram.com` strips photo attachments from comment A
 ### Option 1: One-Click Install (Recommended)
 1. Install **Tampermonkey** or **Violentmonkey** in your browser.
 2. Open the direct raw script link:
-   - [Install instagram-comment-images.user.js](https://raw.githubusercontent.com/DEVTE544/InstaWebMedia/main/instagram-comment-images.user.js)
+   - [Install InstaWebMedia.user.js](https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js)
 3. Click **Install** when prompted by your UserScript manager.
 
 ### Option 2: Manual Install
 1. Open the **Tampermonkey** dashboard and click **Create a new script** (`+`).
-2. Replace the default template with the full contents of [instagram-comment-images.user.js](./instagram-comment-images.user.js).
+2. Replace the default template with the full contents of [InstaWebMedia.user.js](https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js).
 3. Press `Ctrl + S` to save.
 
 ---
