@@ -1,0 +1,764 @@
+(function (root) {
+  'use strict';
+
+  const CONFIG = root.IGCM_CONFIG;
+  const Session = root.IGCMSession;
+  const Api = root.IGCMApi;
+
+  function collectStrings(value, out) {
+    if (typeof value === 'string') out.push(value);
+    else if (Array.isArray(value)) value.forEach((v) => collectStrings(v, out));
+    else if (value && typeof value === 'object') Object.values(value).forEach((v) => collectStrings(v, out));
+  }
+
+  function extractSessionFromText(text) {
+    if (!text) return null;
+    const bearerMatch = text.match(/Bearer IGT:2:[A-Za-z0-9+/=_-]+/);
+    if (bearerMatch) {
+      const bearer = Session.normalizeBearer(bearerMatch[0]);
+      const meta = Session.parseBearerMeta(bearer);
+      if (meta.validFormat) return { bearer, ...meta };
+    }
+    const sidMatch = text.match(/sessionid[=:]["']?([0-9]+(?:%3A|:)[^"'\\\s]+)/i);
+    const uidMatch = text.match(/ds_user_id[=:]["']?(\d+)/i) || text.match(/"pk"\s*:\s*"?(\d+)/);
+    if (sidMatch && uidMatch) {
+      const sessionid = sidMatch[1];
+      const bearer = Session.buildBearer(uidMatch[1], sessionid);
+      return { bearer, ...Session.parseBearerMeta(bearer) };
+    }
+    return null;
+  }
+
+  async function fetchPasswordKeys(state) {
+    const res = await Api.request('/api/v1/launcher/sync/', {
+      method: 'POST',
+      body: { id: state.device.uuid, server_config_retrieval: '1' },
+      state,
+    });
+    const keyId = res.headers && res.headers.get('ig-set-password-encryption-key-id');
+    const pub = res.headers && res.headers.get('ig-set-password-encryption-pub-key');
+    if (!keyId || !pub) {
+      return { ok: false, error: 'missing_password_key', status: res.status, json: res.json };
+    }
+    return { ok: true, keyId, pub, state: res.state };
+  }
+
+  async function loginLegacy(username, password, encPassword, state) {
+    const body = {
+      jazoest: Api.jazoest(state.device.phone_id),
+      country_codes: '[{"country_code":"1","source":["default"]}]',
+      phone_id: state.device.phone_id,
+      enc_password: encPassword,
+      username,
+      adid: state.device.advertising_id,
+      guid: state.device.uuid,
+      device_id: state.device.android_device_id,
+      google_tokens: '[]',
+      login_attempt_count: '0',
+    };
+    const res = await Api.request('/api/v1/accounts/login/', {
+      method: 'POST',
+      body,
+      state,
+    });
+    return finishLoginResponse(res, state);
+  }
+
+  function finishLoginResponse(res, state) {
+    const json = res.json || {};
+    if (json.two_factor_required || json.two_factor_info) {
+      return {
+        ok: false,
+        needsTwoFactor: true,
+        twoFactor: json.two_factor_info || {},
+        error: 'two_factor_required',
+        json,
+      };
+    }
+    if (json.challenge || json.message === 'challenge_required') {
+      return { ok: false, needsChallenge: true, error: 'challenge_required', json };
+    }
+    const logged = json.logged_in_user || {};
+    const headerAuth = res.state && res.state.auth;
+    const extracted = headerAuth && headerAuth.bearer ? Session.parseBearerMeta(headerAuth.bearer) : extractSessionFromText(res.text || '');
+    const dsUserId = (headerAuth && headerAuth.dsUserId) || (extracted && extracted.dsUserId) || (logged.pk && String(logged.pk));
+    const sessionid = (extracted && extracted.sessionid) || '';
+    if (dsUserId && (headerAuth || sessionid)) {
+      const bearer = (headerAuth && headerAuth.bearer) || Session.buildBearer(dsUserId, sessionid);
+      const meta = Session.parseBearerMeta(bearer);
+      return {
+        ok: Session.isAcceptedSession(meta),
+        bearer,
+        dsUserId: meta.dsUserId,
+        sessionClientType: meta.sessionClientType,
+        error: Session.isAcceptedSession(meta) ? '' : 'wrong_session_type',
+        json,
+      };
+    }
+    return {
+      ok: false,
+      error: json.message || json.error_type || res.error || 'login_failed',
+      status: res.status,
+      json,
+    };
+  }
+
+  async function caaPrepare(username, state) {
+    if (root.IGCMUsdid) {
+      try {
+        await root.IGCMUsdid.register(state);
+      } catch {
+        // Continue; AAC probe will show whether registration was required.
+      }
+    }
+    const waterfall = crypto.randomUUID();
+    const params = {
+      is_from_logged_out: false,
+      logged_out_user: '',
+      qpl_join_id: null,
+      family_device_id: state.device.phone_id,
+      device_id: state.device.android_device_id,
+      offline_experiment_group: 'caa_iteration_v3_perf_ig_4',
+      waterfall_id: waterfall,
+      logout_source: '',
+      show_internal_settings: false,
+      last_auto_login_time: 0,
+      disable_auto_login: false,
+      qe_device_id: state.device.uuid,
+      use_auto_login_interstitial: true,
+      disable_recursive_auto_login_interstitial: true,
+      auto_login_interstitial_experiment_group_name: '',
+      is_from_logged_in_switcher: false,
+      switcher_logged_in_uid: '',
+      account_list: [],
+      blocked_uid: [],
+      INTERNAL_INFRA_THEME: 'THREE_NEUTRAL_GRAY',
+      layered_homepage_experiment_group: 'Deploy: Not in Experiment',
+      launched_url: '',
+      sim_phone_numbers: [],
+      is_from_registration_reminder: false,
+    };
+    const payload = {
+      params: Api.dumps(params),
+      _uuid: state.device.uuid,
+      bk_client_context: Api.dumps({
+        bloks_version: state.device.bloks_versioning_id,
+        styles_id: 'instagram',
+      }),
+      bloks_versioning_id: state.device.bloks_versioning_id,
+    };
+    const res = await Api.request('/api/v1/bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/', {
+      method: 'POST',
+      origin: CONFIG.CAA_ORIGIN,
+      body: payload,
+      unsigned: true,
+      headers: { 'X-FB-Friendly-Name': 'IgApi: bloks/async_action/com.bloks.www.bloks.caa.login.process_client_data_and_redirect/' },
+      state,
+    });
+    try {
+      await Api.request('/api/v1/attestation/create_android_keystore/', {
+        method: 'POST',
+        origin: CONFIG.CAA_ORIGIN,
+        body: { app_scoped_device_id: state.device.uuid, key_hash: '' },
+        unsigned: true,
+        headers: { 'X-FB-Friendly-Name': 'IgApi: attestation/create_android_keystore/' },
+        state,
+      });
+    } catch {
+      // Attestation nonce is optional for the first probe.
+    }
+    const aac = extractAac(res.json);
+    if (aac) {
+      state.device.caa_aac = aac;
+      await Session.saveSessionState(state);
+    }
+    return { res, aac, aacFound: Boolean(aac), waterfall };
+  }
+
+  function bloksActionText(result) {
+    const action = result && result.layout && result.layout.bloks_payload && result.layout.bloks_payload.action;
+    const blob = [];
+    collectStrings(result || {}, blob);
+    return (typeof action === 'string' ? action + '\n' : '') + blob.join('\n');
+  }
+
+  function extractTwoStepContext(result) {
+    const text = bloksActionText(result);
+    const idx = text.indexOf('two_step_verification_context');
+    if (idx < 0) return '';
+    const window = text.slice(idx, idx + 2500);
+    const values = window.match(/\(dkc\s+"([A-Za-z0-9_+\/=-]{40,})"/);
+    return values ? values[1] : '';
+  }
+
+  function isTwoFactorRedirect(result) {
+    return /redirect_two_fac|error_2fa_bloks|two_step_verification|two_fac_redirect/i.test(bloksActionText(result));
+  }
+
+  async function openTwoStepEntrypoint(state, context) {
+    if (!context) return null;
+    const payload = {
+      client_input_params: {
+        device_id: state.device.android_device_id,
+        is_whatsapp_installed: 0,
+        machine_id: state.device.mid || '',
+      },
+      server_params: {
+        should_fallback_to_sms: 0,
+        family_device_id: state.device.phone_id,
+        device_id: state.device.android_device_id,
+        two_step_verification_context: context,
+        flow_source: 'two_factor_login',
+      },
+    };
+    return Api.request('/api/v1/bloks/apps/com.bloks.www.two_step_verification.entrypoint/', {
+      method: 'POST',
+      body: {
+        params: Api.dumps(payload),
+        _uuid: state.device.uuid,
+        bk_client_context: Api.dumps({
+          bloks_version: state.device.bloks_versioning_id,
+          styles_id: 'instagram',
+        }),
+        bloks_versioning_id: state.device.bloks_versioning_id,
+      },
+      unsigned: true,
+      headers: { 'X-FB-Friendly-Name': 'IgApi: bloks/apps/com.bloks.www.two_step_verification.entrypoint/' },
+      state,
+    });
+  }
+
+  async function pollHasBeenAllowed(state, context) {
+    const payload = {
+      client_input_params: {
+        auth_secure_device_id: '',
+        block_store_machine_id: '',
+        should_trust_device: 1,
+        family_device_id: state.device.phone_id,
+        device_id: state.device.android_device_id,
+        cloud_trust_token: null,
+        network_bssid: null,
+        machine_id: state.device.mid || '',
+      },
+      server_params: {
+        two_step_verification_context: context,
+        flow_source: 'two_factor_login',
+        device_id: state.device.android_device_id,
+        spectra_reg_login_data: null,
+      },
+    };
+    return Api.request('/api/v1/bloks/async_action/com.bloks.www.two_step_verification.has_been_allowed.async/', {
+      method: 'POST',
+      body: {
+        params: Api.dumps(payload),
+        _uuid: state.device.uuid,
+        bk_client_context: Api.dumps({
+          bloks_version: state.device.bloks_versioning_id,
+          styles_id: 'instagram',
+        }),
+        bloks_versioning_id: state.device.bloks_versioning_id,
+      },
+      unsigned: true,
+      headers: {
+        'X-FB-Friendly-Name':
+          'IgApi: bloks/async_action/com.bloks.www.two_step_verification.has_been_allowed.async/',
+      },
+      state,
+    });
+  }
+
+  async function verifyTwoStepCode(state, context, code) {
+    const payload = {
+      client_input_params: {
+        auth_secure_device_id: '',
+        block_store_machine_id: '',
+        code: String(code),
+        should_trust_device: 1,
+        family_device_id: state.device.phone_id,
+        device_id: state.device.android_device_id,
+        cloud_trust_token: null,
+        network_bssid: null,
+        machine_id: state.device.mid || '',
+      },
+      server_params: {
+        should_fallback_to_sms: 0,
+        device_id: state.device.android_device_id,
+        challenge: 'totp',
+        two_step_verification_context: context,
+        flow_source: 'two_factor_login',
+      },
+    };
+    return Api.request('/api/v1/bloks/async_action/com.bloks.www.two_step_verification.verify_code.async/', {
+      method: 'POST',
+      body: {
+        params: Api.dumps(payload),
+        _uuid: state.device.uuid,
+        bk_client_context: Api.dumps({
+          bloks_version: state.device.bloks_versioning_id,
+          styles_id: 'instagram',
+        }),
+        bloks_versioning_id: state.device.bloks_versioning_id,
+      },
+      unsigned: true,
+      headers: {
+        'X-FB-Friendly-Name': 'IgApi: bloks/async_action/com.bloks.www.two_step_verification.verify_code.async/',
+      },
+      state,
+    });
+  }
+
+  function extractAac(result) {
+    const data = result && result.layout && result.layout.bloks_payload && result.layout.bloks_payload.data;
+    if (!Array.isArray(data)) return '';
+    for (const node of data) {
+      const payload = node && node.data;
+      if (!payload || payload.key !== 'CAA_ACCOUNT_ACCESS_CONTEXT:aac') continue;
+      if (typeof payload.initial === 'string' && payload.initial.trim()) return payload.initial;
+      if (typeof payload.initial_lispy === 'string' && payload.initial_lispy) {
+        const match = payload.initial_lispy.match(/"((?:\\.|[^"\\])*)"/);
+        if (match && match[1]) {
+          try {
+            const decoded = JSON.parse('"' + match[1] + '"');
+            if (decoded) return decoded;
+          } catch {
+            return match[1];
+          }
+        }
+      }
+    }
+    const blob = [];
+    collectStrings(result, blob);
+    const joined = blob.join('\n');
+    const marker = joined.match(/CAA_ACCOUNT_ACCESS_CONTEXT:aac[\s\S]{0,400}/);
+    if (marker) {
+      const jsonMatch = marker[0].match(/\{[^{}]*aac_init_timestamp[^{}]*\}/);
+      if (jsonMatch) return jsonMatch[0];
+    }
+    return '';
+  }
+
+  function decodeBloksEscapes(text) {
+    return String(text || '')
+      .replace(/\\u0025/gi, '%')
+      .replace(/\\u003A/gi, ':')
+      .replace(/\\\//g, '/');
+  }
+
+  function extractBloksLogin(result) {
+    const blob = [];
+    collectStrings(result || {}, blob);
+    const text = decodeBloksEscapes(blob.join('\n'));
+    const bearer = extractSessionFromText(text);
+    if (bearer && bearer.validFormat) return bearer;
+    const sid = text.match(/sessionid=([^;\\"'\s]+)/i);
+    const uid = text.match(/ds_user_id=([^;\\"'\s]+)/i) || text.match(/"pk"\s*:\s*"?(\d+)/);
+    if (sid && uid) {
+      const built = Session.buildBearer(uid[1], sid[1]);
+      const meta = Session.parseBearerMeta(built);
+      if (meta.validFormat) return Object.assign({ bearer: built }, meta);
+    }
+    return null;
+  }
+
+  function isApprovalDenied(result) {
+    return /challenged_device_denied|approve_from_another_device[^\n]{0,80}denied/i.test(bloksActionText(result));
+  }
+
+  function hasLoginSuccessPayload(result) {
+    return /login_response|login_success|IG-Set-Authorization/i.test(bloksActionText(result));
+  }
+
+  function extractLoginRouting(result) {
+    const blob = [];
+    collectStrings(result || {}, blob);
+    const text = decodeBloksEscapes(blob.join('\n'));
+    const rur = text.match(/ig-set-ig-u-rur[^A-Za-z0-9]{0,16}([A-Za-z0-9,_-]{2,80})/i);
+    const claim = text.match(/x-ig-set-www-claim[^h]{0,16}(hmac\.[A-Za-z0-9._-]+)/i);
+    return {
+      rur: rur ? rur[1] : '',
+      wwwClaim: claim ? claim[1] : '',
+    };
+  }
+
+  function finishExtractedLogin(extracted, source) {
+    if (!extracted || !extracted.validFormat) return null;
+    if (!Session.isAcceptedSession(extracted)) {
+      return {
+        ok: false,
+        error: 'wrong_session_type',
+        sessionClientType: extracted.sessionClientType || null,
+      };
+    }
+    return Object.assign(
+      {
+        ok: true,
+        bearer: extracted.bearer,
+        dsUserId: extracted.dsUserId,
+        sessionClientType: extracted.sessionClientType,
+      },
+      extractLoginRouting(source)
+    );
+  }
+
+  async function caaSendLogin(username, password, encPassword, state, aac, waterfall) {
+    const textInputId = crypto.randomUUID().replace(/-/g, '').slice(0, 4) + 'ig';
+    const params = {
+      client_input_params: {
+        blocked_uids: [],
+        aac: aac,
+        sim_phones: [],
+        aymh_accounts: [],
+        network_bssid: null,
+        secure_family_device_id: '',
+        has_granted_read_contacts_permissions: 0,
+        auth_secure_device_id: '',
+        has_whatsapp_installed: 0,
+        password: encPassword,
+        sso_token_map_json_string: '',
+        block_store_machine_id: '',
+        ig_vetted_device_nonces: null,
+        cloud_trust_token: null,
+        event_flow: 'login_manual',
+        password_contains_non_ascii: String(!/^[\x00-\x7F]*$/.test(password)).toLowerCase(),
+        client_known_key_hash: '',
+        sso_accounts_auth_data: [],
+        encrypted_msisdn: '',
+        has_granted_read_phone_permissions: 0,
+        app_manager_id: '',
+        should_show_nested_nta_from_aymh: 0,
+        device_id: state.device.android_device_id,
+        zero_balance_state: '',
+        login_attempt_count: 1,
+        machine_id: state.device.mid || '',
+        accounts_list: [],
+        family_device_id: state.device.phone_id,
+        fb_ig_device_id: [],
+        device_emails: [],
+        try_num: 1,
+        lois_settings: { lois_token: '' },
+        event_step: 'home_page',
+        headers_infra_flow_id: '',
+        openid_tokens: {},
+        contact_point: username,
+      },
+      server_params: {
+        should_trigger_override_login_2fa_action: 0,
+        is_from_logged_out: 0,
+        should_trigger_override_login_success_action: 0,
+        login_credential_type: 'none',
+        server_login_source: 'login',
+        waterfall_id: waterfall,
+        two_step_login_type: 'one_step_login',
+        login_source: 'Login',
+        is_platform_login: 0,
+        login_entry_point: 'logged_out',
+        INTERNAL__latency_qpl_marker_id: 36707139,
+        is_from_aymh: 0,
+        offline_experiment_group: 'caa_iteration_v3_perf_ig_4',
+        is_from_landing_page: 0,
+        left_nav_button_action: 'NONE',
+        password_text_input_id: textInputId + ':82',
+        is_from_empty_password: 0,
+        is_from_msplit_fallback: 0,
+        ar_event_source: 'login_home_page',
+        qe_device_id: state.device.uuid,
+        username_text_input_id: textInputId + ':81',
+        layered_homepage_experiment_group: 'Deploy: Not in Experiment',
+        device_id: state.device.android_device_id,
+        login_surface: 'login_home',
+        INTERNAL__latency_qpl_instance_id: Date.now(),
+        reg_flow_source: 'login_home_native_integration_point',
+        is_caa_perf_enabled: 1,
+        credential_type: 'password',
+        is_from_password_entry_page: 0,
+        caller: 'gslr',
+        family_device_id: state.device.phone_id,
+        is_from_assistive_id: 0,
+        access_flow_version: 'pre_mt_behavior',
+        is_from_logged_in_switcher: 0,
+      },
+    };
+    const payload = {
+      params: Api.dumps(params),
+      _uuid: state.device.uuid,
+      bk_client_context: Api.dumps({
+        bloks_version: state.device.bloks_versioning_id,
+        styles_id: 'instagram',
+      }),
+      bloks_versioning_id: state.device.bloks_versioning_id,
+    };
+    return Api.request('/api/v1/bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/', {
+      method: 'POST',
+      origin: CONFIG.CAA_ORIGIN,
+      body: payload,
+      unsigned: true,
+      headers: {
+        'X-FB-Friendly-Name':
+          'IgApi: bloks/async_action/com.bloks.www.bloks.caa.login.async.send_login_request/',
+      },
+      state,
+    });
+  }
+
+  async function persistLogin(username, finished) {
+    const next = await Session.loadSessionState();
+    next.username = username;
+    next.auth = {
+      bearer: finished.bearer,
+      dsUserId: finished.dsUserId,
+      sessionClientType: finished.sessionClientType,
+      rur: finished.rur || (next.auth && next.auth.rur) || '',
+      wwwClaim: finished.wwwClaim || (next.auth && next.auth.wwwClaim) || '',
+    };
+    await Session.saveSessionState(next);
+    const runtime = await Session.loadRuntime();
+    runtime.blockedReason = '';
+    runtime.consecutiveFailures = 0;
+    await Session.saveRuntime(runtime);
+  }
+
+  async function login(username, password) {
+    const state = await Session.loadSessionState();
+    const keys = await fetchPasswordKeys(state);
+    if (!keys.ok) return keys;
+    const encPassword = await root.IGCMPassword.encryptPassword(password, keys.keyId, keys.pub);
+    let caa = null;
+    try {
+      caa = await caaPrepare(username, keys.state);
+    } catch {
+      caa = null;
+    }
+    const aac = (caa && caa.aac) || (keys.state.device && keys.state.device.caa_aac) || '';
+    if (caa && aac) {
+      const sent = await caaSendLogin(username, password, encPassword, keys.state, aac, caa.waterfall);
+      const extracted = extractBloksLogin(sent.json) || (sent.state && sent.state.auth
+        ? Object.assign({ bearer: sent.state.auth.bearer }, Session.parseBearerMeta(sent.state.auth.bearer))
+        : null);
+      const finished = finishExtractedLogin(extracted, sent.json || sent);
+      if (finished && finished.ok) {
+        await persistLogin(username, finished);
+        return Object.assign({ caaAttempted: true, caaStatus: sent.status }, finished);
+      }
+      if (finished && finished.error === 'wrong_session_type') {
+        return Object.assign({ caaAttempted: true, caaStatus: sent.status }, finished);
+      }
+      if (isTwoFactorRedirect(sent.json || sent)) {
+        const context = extractTwoStepContext(sent.json || sent);
+        if (context) {
+          const runtime = await Session.loadRuntime();
+          runtime.twoStepContext = context;
+          await Session.saveRuntime(runtime);
+          try {
+            await openTwoStepEntrypoint(keys.state, context);
+          } catch {
+            // The setup page still asks the user to approve the phone prompt.
+          }
+        }
+        return {
+          ok: false,
+          needsTwoFactor: true,
+          needsApproval: true,
+          twoFactor: { two_step_verification_context: context || '' },
+          error: 'two_factor_required',
+          status: sent.status,
+          caaAttempted: true,
+          caaSendStatus: sent.status,
+        };
+      }
+    }
+    const legacy = await loginLegacy(username, password, encPassword, keys.state);
+    if (legacy.ok) await persistLogin(username, legacy);
+    if (legacy.needsTwoFactor || legacy.needsChallenge) {
+      return Object.assign({ needsApproval: Boolean(legacy.needsChallenge) }, legacy);
+    }
+    return Object.assign({
+      caaAttempted: Boolean(caa),
+      caaStatus: caa && caa.res && caa.res.status,
+      caaAac: Boolean(caa && caa.aac),
+    }, legacy);
+  }
+
+  async function checkApproval(username) {
+    const state = await Session.loadSessionState();
+    const runtime = await Session.loadRuntime();
+    const context = runtime.twoStepContext || '';
+    if (!context) return { ok: false, needsApproval: true, error: 'no_pending_approval' };
+    const polled = await pollHasBeenAllowed(state, context);
+    const extracted =
+      extractBloksLogin(polled.json || polled.text) ||
+      (polled.state && polled.state.auth
+        ? Object.assign({ bearer: polled.state.auth.bearer }, Session.parseBearerMeta(polled.state.auth.bearer))
+        : null);
+    const finished = finishExtractedLogin(extracted, polled.json || polled);
+    if (finished && finished.ok) {
+      await persistLogin(username, finished);
+      const latest = await Session.loadRuntime();
+      latest.twoStepContext = '';
+      await Session.saveRuntime(latest);
+      return finished;
+    }
+    if (finished && finished.error === 'wrong_session_type') {
+      const latest = await Session.loadRuntime();
+      latest.twoStepContext = '';
+      await Session.saveRuntime(latest);
+      return finished;
+    }
+    if (hasLoginSuccessPayload(polled.json || polled)) {
+      const latest = await Session.loadRuntime();
+      latest.twoStepContext = '';
+      await Session.saveRuntime(latest);
+      return {
+        ok: false,
+        error: 'session_extract_failed',
+        status: polled.status || 0,
+      };
+    }
+    if (isApprovalDenied(polled.json || polled)) {
+      const latest = await Session.loadRuntime();
+      latest.twoStepContext = '';
+      await Session.saveRuntime(latest);
+      return {
+        ok: false,
+        error: 'approval_denied',
+        status: polled.status || 0,
+      };
+    }
+    return {
+      ok: false,
+      needsApproval: true,
+      needsTwoFactor: true,
+      error: 'approval_pending',
+      status: polled.status || 0,
+    };
+  }
+
+  async function loginTwoFactor(username, verificationCode, twoFactor) {
+    const state = await Session.loadSessionState();
+    const runtime = await Session.loadRuntime();
+    const context = (twoFactor && twoFactor.two_step_verification_context) || runtime.twoStepContext || '';
+    if (context && verificationCode) {
+      const verified = await verifyTwoStepCode(state, context, verificationCode);
+      const extracted = extractBloksLogin(verified.json || verified.text) || (verified.state && verified.state.auth
+        ? Object.assign({ bearer: verified.state.auth.bearer }, Session.parseBearerMeta(verified.state.auth.bearer))
+        : null);
+      const finished = finishExtractedLogin(extracted, verified.json || verified);
+      if (finished && finished.ok) {
+        await persistLogin(username, finished);
+        runtime.twoStepContext = '';
+        await Session.saveRuntime(runtime);
+        return finished;
+      }
+      if (finished && finished.error === 'wrong_session_type') return finished;
+    }
+    if (!verificationCode) {
+      return checkApproval(username);
+    }
+    const body = {
+      verification_code: verificationCode,
+      phone_id: state.device.phone_id,
+      _csrftoken: 'missing',
+      two_factor_identifier: twoFactor.two_factor_identifier,
+      username,
+      trust_this_device: '1',
+      guid: state.device.uuid,
+      device_id: state.device.android_device_id,
+      waterfall_id: crypto.randomUUID(),
+      verification_method: twoFactor.totp_two_factor_on ? '3' : '1',
+    };
+    const res = await Api.request('/api/v1/accounts/two_factor_login/', {
+      method: 'POST',
+      body,
+      state,
+    });
+    const finished = finishLoginResponse(res, state);
+    if (finished.ok) {
+      const next = await Session.loadSessionState();
+      next.username = username;
+      next.auth = {
+        bearer: finished.bearer,
+        dsUserId: finished.dsUserId,
+        sessionClientType: finished.sessionClientType,
+        rur: finished.rur || (next.auth && next.auth.rur) || '',
+        wwwClaim: finished.wwwClaim || (next.auth && next.auth.wwwClaim) || '',
+      };
+      await Session.saveSessionState(next);
+    }
+    return finished;
+  }
+
+  async function saveBearer(raw) {
+    const bearer = Session.normalizeBearer(raw);
+    const meta = Session.parseBearerMeta(bearer);
+    if (!meta.validFormat) return { ok: false, error: 'invalid_token' };
+    const state = await Session.loadSessionState();
+    state.auth = {
+      bearer,
+      dsUserId: meta.dsUserId,
+      sessionClientType: meta.sessionClientType,
+      rur: '',
+      wwwClaim: '',
+    };
+    await Session.saveSessionState(state);
+    const runtime = await Session.loadRuntime();
+    runtime.blockedReason = '';
+    await Session.saveRuntime(runtime);
+    return { ok: true, ...meta };
+  }
+
+  async function clearAuth() {
+    const state = await Session.loadSessionState();
+    state.auth = null;
+    state.username = '';
+    await Session.saveSessionState(state);
+    const runtime = await Session.loadRuntime();
+    runtime.commentCache = {};
+    runtime.blockedReason = '';
+    runtime.consecutiveFailures = 0;
+    runtime.twoStepContext = '';
+    await Session.saveRuntime(runtime);
+    const settings = await Session.loadSettings();
+    settings.paused = false;
+    await Session.saveSettings(settings);
+  }
+
+  async function setPaused(paused) {
+    const settings = await Session.loadSettings();
+    settings.paused = Boolean(paused);
+    await Session.saveSettings(settings);
+    return { ok: true, paused: settings.paused };
+  }
+
+  async function getStatus() {
+    const state = await Session.loadSessionState();
+    const runtime = await Session.loadRuntime();
+    const settings = await Session.loadSettings();
+    const meta = state.auth ? Session.parseBearerMeta(state.auth.bearer) : null;
+    const loggedIn = Boolean(state.auth && meta && meta.validFormat);
+    return {
+      version: CONFIG.VERSION,
+      loggedIn,
+      username: loggedIn ? String(state.username || '') : '',
+      sessionClientType: meta && meta.sessionClientType,
+      dsUserId: loggedIn && meta ? meta.dsUserId : '',
+      blockedReason: runtime.blockedReason || '',
+      lang: settings.lang || 'en',
+      paused: Boolean(loggedIn && settings.paused),
+    };
+  }
+
+  root.IGCMAuth = {
+    login,
+    loginTwoFactor,
+    saveBearer,
+    clearAuth,
+    setPaused,
+    getStatus,
+    fetchPasswordKeys,
+    extractSessionFromText,
+    caaPrepare,
+    caaSendLogin,
+    extractTwoStepContext,
+    extractBloksLogin,
+    checkApproval,
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : self);

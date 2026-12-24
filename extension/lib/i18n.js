@@ -1,0 +1,113 @@
+(function (root) {
+  'use strict';
+
+  const STRINGS = {
+    en: {
+      appName: 'InstaWebMedia',
+      enablePhotos: 'Enable Photos',
+      updateSession: 'Update Session',
+      setupTitle: 'Enable comment photos',
+      setupDesc: 'Sign in once with an Instagram Android session created on this computer. A secondary account is recommended for public posts. You can still use your main account for private accounts.',
+      username: 'Username',
+      password: 'Password',
+      twoFactor: 'Verification code',
+      login: 'Connect',
+      advanced: 'Advanced: paste Bearer token',
+      saveToken: 'Save token',
+      logout: 'Disconnect',
+      pause: 'Pause',
+      resume: 'Resume',
+      replaceAccount: 'Use another account',
+      setup: 'Setup',
+      connecting: 'Connecting...',
+      statusReady: 'Comment photos are enabled.',
+      statusPaused: 'Comment photos are paused. The saved account is still connected.',
+      statusNeedLogin: 'Connect an Android session to show comment photos.',
+      connectedTitle: 'Connected account',
+      connectedNote: 'This account is used only to load comment photos. You can keep browsing Instagram with your main account.',
+      accountNamed: '@{account}',
+      accountId: 'Account ID {id}',
+      accountUnknown: 'Saved Android session',
+      loginSuccess: 'Comment photos are enabled for this account.',
+      confirmDisconnect: 'Disconnect this account and stop loading comment photos?',
+      confirmReplace: 'Disconnect the current account so you can connect a different one?',
+      disconnected: 'The saved account was removed.',
+      secondaryHint: 'Leave the username empty until you type it. Prefer a secondary account.',
+      loginFailed: 'Login failed. Check the credentials or complete the Instagram challenge on your phone.',
+      approvalNeeded: 'Approve this same login request in the Instagram phone app. Do not start a new login. This page will continue automatically after approval.',
+      approvedContinue: 'I approved on my phone',
+      approvalDenied: 'This login request is no longer available. Start Connect again, then approve the new phone prompt.',
+      sessionSaveFailed: 'Instagram approved the login, but the session could not be saved. Start Connect again.',
+      tokenInvalid: 'Invalid token format. Paste the full Bearer IGT:2:... value.',
+      langToggle: 'AR',
+      checkUpdates: 'Check for updates',
+      checkingUpdates: 'Checking for updates...',
+      updateAvailable: 'Version {version} is available.',
+      upToDate: 'You are using the latest version ({version}).',
+      updateCheckFailed: 'Could not check for updates.',
+      openRelease: 'Open release',
+      dismissUpdate: 'Dismiss',
+      versionLabel: 'v{version}',
+    },
+    ar: {
+      appName: 'InstaWebMedia',
+      enablePhotos: 'تفعيل الصور',
+      updateSession: 'تحديث الجلسة',
+      setupTitle: 'تفعيل صور التعليقات',
+      setupDesc: 'سجّل الدخول مرة واحدة لإنشاء جلسة أندرويد من هذا الكمبيوتر. يُفضّل استخدام حساب ثانوي للمنشورات العامة، ويمكنك استخدام حسابك الأساسي إذا احتجت الحسابات الخاصة.',
+      username: 'اسم المستخدم',
+      password: 'كلمة المرور',
+      twoFactor: 'رمز التحقق',
+      login: 'اتصال',
+      advanced: 'متقدم: لصق توكن Bearer',
+      saveToken: 'حفظ التوكن',
+      logout: 'قطع الاتصال',
+      pause: 'إيقاف مؤقت',
+      resume: 'استئناف',
+      replaceAccount: 'استخدام حساب آخر',
+      setup: 'الإعداد',
+      connecting: 'جارٍ الاتصال...',
+      statusReady: 'صور التعليقات مفعّلة.',
+      statusPaused: 'صور التعليقات متوقفة مؤقتاً. الحساب المحفوظ ما زال متصلاً.',
+      statusNeedLogin: 'اربط جلسة أندرويد لإظهار صور التعليقات.',
+      connectedTitle: 'الحساب المتصل',
+      connectedNote: 'يُستخدم هذا الحساب فقط لتحميل صور التعليقات. يمكنك متابعة التصفح بحسابك الأساسي.',
+      accountNamed: '@{account}',
+      accountId: 'معرّف الحساب {id}',
+      accountUnknown: 'جلسة أندرويد محفوظة',
+      loginSuccess: 'تم تفعيل صور التعليقات لهذا الحساب.',
+      confirmDisconnect: 'هل تريد قطع اتصال هذا الحساب وإيقاف تحميل صور التعليقات؟',
+      confirmReplace: 'هل تريد قطع اتصال الحساب الحالي حتى تتمكن من ربط حساب آخر؟',
+      disconnected: 'تمت إزالة الحساب المحفوظ.',
+      secondaryHint: 'اترك اسم المستخدم فارغاً حتى تكتبه بنفسك. يُفضّل حساب ثانوي.',
+      loginFailed: 'فشل تسجيل الدخول. تحقق من البيانات أو أكمل تحقق إنستغرام من الجوال.',
+      approvalNeeded: 'وافق على طلب تسجيل الدخول الحالي من تطبيق إنستغرام على الجوال. لا تبدأ محاولة جديدة. ستتابع هذه الصفحة تلقائياً بعد الموافقة.',
+      approvedContinue: 'وافقت من الجوال',
+      approvalDenied: 'طلب تسجيل الدخول هذا لم يعد متوفراً. اضغط اتصال مرة أخرى ثم وافق على الإشعار الجديد في الجوال.',
+      sessionSaveFailed: 'وافق إنستغرام على تسجيل الدخول، لكن تعذر حفظ الجلسة. اضغط اتصال مرة أخرى.',
+      tokenInvalid: 'صيغة التوكن غير صالحة. الصق القيمة الكاملة Bearer IGT:2:...',
+      langToggle: 'EN',
+      checkUpdates: 'فحص التحديثات',
+      checkingUpdates: 'جارٍ فحص التحديثات...',
+      updateAvailable: 'يتوفر الإصدار {version}.',
+      upToDate: 'أنت تستخدم أحدث إصدار ({version}).',
+      updateCheckFailed: 'تعذر فحص التحديثات.',
+      openRelease: 'فتح صفحة الإصدار',
+      dismissUpdate: 'تجاهل',
+      versionLabel: 'v{version}',
+    },
+  };
+
+  function t(lang, key, vars) {
+    const dict = STRINGS[lang] || STRINGS.en;
+    let text = dict[key] || STRINGS.en[key] || key;
+    if (vars && typeof vars === 'object') {
+      for (const [name, value] of Object.entries(vars)) {
+        text = text.split('{' + name + '}').join(String(value));
+      }
+    }
+    return text;
+  }
+
+  root.IGCMI18n = { STRINGS, t };
+})(typeof globalThis !== 'undefined' ? globalThis : self);

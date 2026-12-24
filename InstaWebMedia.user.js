@@ -1,3 +1,4 @@
+// Frozen legacy userscript (v3.3.0). New development lives in /extension.
 // ==UserScript==
 // @name         InstaWebMedia - Show Instagram Comment Images & Media
 // @name:ar      InstaWebMedia - إظهار صور ووسائط تعليقات إنستغرام

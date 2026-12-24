@@ -13,13 +13,13 @@
 <!-- Project Badges -->
 <p>
   <a href="https://github.com/DEVTE544/InstaWebMedia/releases/latest"><img src="https://img.shields.io/github/v/release/DEVTE544/InstaWebMedia?style=flat-square&color=0095F6&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/JavaScript-Vanilla_UserScript-F7DF1E?style=flat-square&logo=javascript&logoColor=000" alt="Vanilla JavaScript" />
+  <img src="https://img.shields.io/badge/JavaScript-Chromium_Extension-F7DF1E?style=flat-square&logo=javascript&logoColor=000" alt="Chromium Extension" />
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/DEVTE544/InstaWebMedia?style=flat-square&color=2ECC71&label=License" alt="MIT License" /></a>
 </p>
 
 <!-- Primary Action Buttons -->
 <p>
-  <a href="https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js"><img src="https://img.shields.io/badge/%E2%AC%87_Install_%2F_Update-InstaWebMedia.user.js-0095F6?style=for-the-badge" alt="Install / Update InstaWebMedia" /></a>
+  <a href="https://github.com/DEVTE544/InstaWebMedia"><img src="https://img.shields.io/badge/%E2%AC%87_Install-Load_unpacked_extension-0095F6?style=for-the-badge" alt="Install InstaWebMedia extension" /></a>
   <a href="https://github.com/DEVTE544/InstaWebMedia/releases"><img src="https://img.shields.io/badge/Releases_%26_Changelog-1F2937?style=for-the-badge&logo=github&logoColor=white" alt="Releases & Changelog" /></a>
   <a href="https://github.com/DEVTE544/InstaWebMedia/issues"><img src="https://img.shields.io/badge/Report_Issue-ED4956?style=for-the-badge&logo=github&logoColor=white" alt="Report Issue" /></a>
 </p>
@@ -38,17 +38,17 @@
 
 ---
 
-**InstaWebMedia** is an open-source browser UserScript that restores and renders **attached photos, GIFs, and stickers inside Instagram Web comments** (`www.instagram.com`), replacing the default *"Photo available on the app"* placeholder text.
+**InstaWebMedia** is an open-source Chromium extension that restores and renders **attached photos, GIFs, and stickers inside Instagram Web comments** (`www.instagram.com`), replacing the default *"Photo available on the app"* placeholder text.
 
 ## At a Glance
 
 | Property | Value |
 | :--- | :--- |
 | **Endpoint** | `https://i.instagram.com/api/v1/media/{mediaId}/comments/` |
-| **Authentication** | Android `Authorization: Bearer IGT:2:...` (isolated with `anonymous: true`) |
+| **Authentication** | One-time Android login on this computer, or advanced Bearer paste |
 | **Default UI Language** | English (`EN`) with live toggle to Arabic (`AR`) and full `LTR`/`RTL` support |
-| **Auto-Update** | Checks GitHub Releases every 12 hours + `@updateURL` / `@downloadURL` |
-| **Dependencies** | Zero (self-contained Vanilla JavaScript) |
+| **Update detection** | Checks GitHub Releases every 12 hours and shows a notice when a newer version exists |
+| **Dependencies** | Zero remote scripts (Manifest V3, local JS only) |
 | **License** | MIT |
 
 ---
@@ -56,14 +56,14 @@
 ## Features
 
 - **Automatic Comment Media Rendering:** Detects comment media placeholders and replaces them with the highest-resolution available image, GIF, or sticker.
-- **Bilingual UI (English / Arabic):** Defaults to **English (`LTR`)** with a built-in **`EN | AR`** switcher inside the settings modal that persists your choice locally and dynamically switches all script UI surfaces (modal, auth pills, update toast, lightbox, and menu commands) between `LTR` and `RTL` without losing typed input.
+- **Bilingual Flat UI (English / Arabic):** Defaults to **English (`LTR`)** with an **`EN | AR`** switcher on the Setup page. The popup, Setup page, and in-page controls follow the saved language and switch between `LTR` and `RTL`.
 - **Built-In Lightbox Viewer:** Click any comment image to zoom in or open the full-resolution media in a new tab.
 - **Replies & Pagination Support:** Fetches top-level comments, threaded replies (`child_comments`), and paginates via `next_min_id` (up to 6 pages per post automatically).
 - **Cookie-Isolated Requests:** Calls `i.instagram.com` with `anonymous: true` so requests never collide with your desktop browser's web cookies.
-- **Local Settings Modal:** Clean built-in UI to save, validate, update, or delete your Android token locally, with automatic session-type validation.
+- **Connected Account Panel:** After login, Setup and the popup show the saved account name, with Pause, Resume, Disconnect, and Use another account.
 - **Smart Circuit Breaker & Throttling:** Serialized request queue (`350ms` spacing), automatic pause on expired tokens (`HTTP 401/403`), and a 60-second cooldown on rate limits (`HTTP 429`).
 - **Multi-Language Placeholder Detection:** Works across 9 Instagram Web UI languages (English, Arabic, Spanish, French, German, Portuguese, Italian, Turkish, and Russian).
-- **Automatic Update Detection:** Checks GitHub Releases (`api.github.com`) every 12 hours with SemVer comparison, a non-intrusive toast notification, per-version dismiss tracking, manual check buttons (in the settings modal and UserScript menu), and `@updateURL` / `@downloadURL` support.
+- **Automatic Update Detection:** Checks GitHub Releases (`api.github.com`) every 12 hours with SemVer comparison. If a newer version exists, Setup, the popup, and Instagram show a notice with Open release and Dismiss. Setup also has a manual Check for updates button. Unpacked installs still need a manual reload after downloading the new build.
 
 ---
 
@@ -78,7 +78,7 @@ On desktop browsers, `www.instagram.com` strips photo attachments from comment A
    ```text
    GET https://i.instagram.com/api/v1/media/{mediaId}/comments/?can_support_threading=true&permalink_enabled=true
    ```
-   sending minimal Android headers (`X-IG-App-ID: 567067343352427`, `X-IG-Capabilities: 3brTv10i`, Android `User-Agent`) alongside your Android `Authorization: Bearer IGT:2:...` header (Android session type `:5:`).
+   sending minimal Android headers (`X-IG-App-ID: 567067343352427`, `X-IG-Capabilities: 3brTv10i`, Android `User-Agent`) alongside an Android `Authorization: Bearer IGT:2:...` header. Web `:10:` cookies are rejected.
 3. **Extraction & Caching:** Reads candidates from:
    ```text
    comment.media_comment_info.media.image_versions2.candidates
@@ -89,52 +89,39 @@ On desktop browsers, `www.instagram.com` strips photo attachments from comment A
 
 ## Requirements
 
-- Any modern desktop browser (Chrome, Edge, Firefox, Brave, etc.).
-- A UserScript manager extension:
-  - [Tampermonkey](https://www.tampermonkey.net/) (recommended)
-  - or [Violentmonkey](https://violentmonkey.github.io/)
-- An Android Instagram `Authorization: Bearer IGT:2:...` token captured from your own Android device or emulator.
+- A Chromium desktop browser: Chrome, Brave, or Edge.
+- An Instagram account. A secondary account is recommended for public posts.
 
 ---
 
 ## Installation
 
-### Option 1: One-Click Install (Recommended)
-1. Install **Tampermonkey** or **Violentmonkey** in your browser.
-2. Open the direct raw script link:
-   - [Install / Update InstaWebMedia.user.js](https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js)
-3. Click **Install** (or **Update**) when prompted by your UserScript manager.
+1. Download or clone this repository.
+2. Open `chrome://extensions`, `brave://extensions`, or `edge://extensions`.
+3. Enable **Developer mode**.
+4. Click **Load unpacked** and select the `extension` folder.
+5. Pin InstaWebMedia if you want the toolbar button.
 
-### Option 2: Manual Install
-1. Open the **Tampermonkey** dashboard and click **Create a new script** (`+`).
-2. Replace the default template with the full contents of [InstaWebMedia.user.js](https://github.com/DEVTE544/InstaWebMedia/releases/latest/download/InstaWebMedia.user.js).
-3. Press `Ctrl + S` to save.
+The previous UserScript remains in `InstaWebMedia.user.js` as a frozen legacy build.
 
 ---
 
-## Obtaining Your Android Token & Setup
+## Setup
 
 > [!IMPORTANT]
-> Browser web `sessionid` cookies (client type `:10:`) **do not work** against `i.instagram.com` and will return `HTTP 403 login_required`. You must use an `Authorization: Bearer IGT:2:...` token from the Instagram Android app (client type `:5:`).
+> Browser web `sessionid` cookies (client type `:10:`) **do not work** against `i.instagram.com`. The extension creates or stores an Android session locally.
 
-### 1. Capture the `Authorization` Header on Android
-Using an HTTPS inspection proxy such as **HTTP Toolkit** on a rooted Android device or an Android emulator with SSL pinning bypassed:
-1. Connect your Android device/emulator to **HTTP Toolkit**.
-2. Open the Instagram Android app and open any post's comment section.
-3. In HTTP Toolkit, select any request sent to `https://i.instagram.com/api/v1/...`.
-4. Under **Request Headers**, copy the full value of the `authorization` header (example format: `Bearer IGT:2:eyJkc191c2VyX2lkIjoiMTIzNDU2Nzg5MCIsInNlc3Npb25pZCI6IjEyMzQ1Njc4OTAlM0FhYmNkZWZnaGklM0E1JTNBZXhhbXBsZSJ9`).
+1. Open [instagram.com](https://www.instagram.com/) with the account you want to browse.
+2. Click **Enable Photos** next to a comment placeholder, or open the extension popup and choose **Setup**.
+3. Leave the username field empty until you type it yourself. Prefer a secondary account for loading comment photos.
+4. Enter the password once. If Instagram asks for a verification code or phone approval, complete that step on the same page.
+5. After a successful login, Setup shows the connected account name. The password is discarded. The Android session stays in local extension storage.
+6. Use **Pause** to stop loading comment photos without removing the saved account, then **Resume** to start again.
+7. Use **Disconnect** to remove the saved account, or **Use another account** to replace it.
 
-> [!TIP]
-> You do **not** need extra headers such as `x-meta-zca` or `x-ig-www-claim`—only the `authorization` header value is required.
+You can browse Instagram with your main account while the saved secondary account loads comment photos.
 
-### 2. Configure the Script on Instagram Web
-1. Open any post on [instagram.com](https://www.instagram.com/) that contains photo comments.
-2. Open the settings modal in either of two ways:
-   - Click the inline **Enable Photos** button next to any placeholder text.
-   - Or open the Tampermonkey extension menu → **Comment Media Token Settings**.
-3. *(Optional)* Use the **`EN | AR`** toggle in the top corner of the modal to switch between English (`LTR`) and Arabic (`RTL`).
-4. Paste your `Bearer IGT:2:...` value into the masked input field and click **Save & Enable**.
-5. Comment photos will load and replace the placeholders automatically without refreshing the page.
+Advanced users can still paste a `Bearer IGT:2:...` token from an Android session.
 
 ---
 
@@ -143,10 +130,10 @@ Using an HTTPS inspection proxy such as **HTTP Toolkit** on a rooted Android dev
 > [!CAUTION]
 > **Never share your `Bearer IGT:2:...` token or commit it to GitHub.** Treat it exactly like a live login session cookie for your Instagram account.
 
-- **Local-Only Storage:** Your token is stored strictly inside your browser's local UserScript storage (`GM_setValue`).
-- **No Third-Party Servers:** `@connect` is restricted exclusively to `i.instagram.com`, `www.instagram.com`, and `api.github.com` (the latter is used strictly for anonymous release version checks; your token is never sent to GitHub).
-- **Zero Console Logging:** The script never prints your token or `sessionid` to the developer console.
-- **One-Click Revocation:** You can remove the saved token anytime via the **Delete Token** button in the settings modal, or invalidate it completely by logging out of the Instagram Android app or changing your password.
+- **Local-Only Storage:** The Android session is stored in `chrome.storage.local`. The password is used only for the login request and is not saved.
+- **No Third-Party Servers:** Host access is limited to Instagram and `api.github.com` for anonymous release checks.
+- **Zero Console Logging:** The extension never prints your token, password, or `sessionid` to the developer console.
+- **Pause without logout:** Use **Pause** to stop comment photos while keeping the saved account. Use **Disconnect** on the setup page or popup, or change your Instagram password, to remove the session.
 
 ---
 
@@ -154,11 +141,12 @@ Using an HTTPS inspection proxy such as **HTTP Toolkit** on a rooted Android dev
 
 | Issue / Question | Cause & Solution |
 | :--- | :--- |
-| **A red "Update Token" pill appears** | Your Android token expired or was logged out (`HTTP 401/403`). Capture a fresh Android `Bearer IGT:2:...` token and paste it into the settings modal. |
-| **Token is rejected immediately** | Verify the token came from the **Android app** (`:5:` session) rather than Instagram Web (`:10:` session). The settings modal displays the detected session type automatically. |
-| **Menu command language didn't update** | Open the modal once to switch `EN | AR` — the modal, pills, and toast update immediately, while UserScript manager menu commands reflect the saved language on the next page reload. |
-| **Very old comments don't load images** | Automatic pagination is capped at `6` pages per post (`MAX_PAGES_PER_POST`) to keep browsing fast and avoid excessive requests. You can adjust this value in `CONFIG`. |
-| **Images stop loading after `HTTP 429`** | Instagram temporarily rate-limited requests; the script automatically pauses for 60 seconds and resumes on its own. |
+| **Enable Photos appears next to a placeholder** | The extension has no Android session yet. Open Setup and connect once. |
+| **Login asks for a verification code** | Enter the Instagram code on the setup page, or approve the login from the official app if Instagram requests that. |
+| **Setup still shows the login form after connecting** | Reload the unpacked extension, then open Setup again. A connected session should show the account name. |
+| **A pasted token is rejected** | Use an Android Bearer session, not a web `:10:` cookie. |
+| **Very old comments don't load images** | Automatic pagination is capped at 6 pages per post. |
+| **Images stop loading after `HTTP 429`** | Instagram temporarily rate-limited requests; the extension pauses for 60 seconds and then resumes. |
 
 ---
 

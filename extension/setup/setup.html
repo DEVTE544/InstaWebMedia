@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>InstaWebMedia Setup</title>
+    <link rel="stylesheet" href="../lib/ui.css" />
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="brand">InstaWebMedia</p>
+          <h1 id="title">Enable comment photos</h1>
+        </div>
+        <div class="top-actions">
+          <span id="version" class="version"></span>
+          <button id="langBtn" class="ghost" type="button">AR</button>
+        </div>
+      </header>
+
+      <section id="updateBanner" class="banner" hidden>
+        <p id="updateBannerText"></p>
+        <div class="banner-actions">
+          <button id="openReleaseBtn" type="button">Open release</button>
+          <button id="dismissUpdateBtn" class="secondary" type="button">Dismiss</button>
+        </div>
+      </section>
+
+      <p id="desc" class="muted"></p>
+      <p id="status" class="chip"></p>
+
+      <section id="connectedPanel" class="panel" hidden>
+        <p id="connectedTitle" class="panel-title"></p>
+        <p id="connectedAccount" class="account" dir="ltr"></p>
+        <p id="connectedNote" class="muted"></p>
+        <button id="pauseBtn" class="secondary" type="button">Pause</button>
+        <button id="replaceBtn" type="button">Use another account</button>
+        <button id="logoutBtn" class="danger" type="button">Disconnect</button>
+      </section>
+
+      <section id="loginPanel" class="panel">
+        <p id="hint" class="muted"></p>
+        <form id="loginForm">
+          <label>
+            <span id="userLabel">Username</span>
+            <input id="username" name="username" autocomplete="username" />
+          </label>
+          <label>
+            <span id="passLabel">Password</span>
+            <input id="password" name="password" type="password" autocomplete="current-password" />
+          </label>
+          <label id="twoFactorWrap" hidden>
+            <span id="codeLabel">Verification code</span>
+            <input id="code" name="code" inputmode="numeric" />
+          </label>
+          <p id="approvalHint" class="muted" hidden></p>
+          <button id="loginBtn" type="submit">Connect</button>
+          <button id="approvedBtn" class="secondary" type="button" hidden>I approved on my phone</button>
+        </form>
+        <details>
+          <summary id="advancedLabel">Advanced: paste Bearer token</summary>
+          <input id="bearer" type="password" placeholder="Bearer IGT:2:..." />
+          <button id="saveTokenBtn" class="secondary" type="button">Save token</button>
+        </details>
+      </section>
+
+      <p id="message" class="message"></p>
+
+      <footer class="footer">
+        <button id="checkUpdatesBtn" class="ghost" type="button">Check for updates</button>
+        <p id="updateStatus" class="muted"></p>
+      </footer>
+    </main>
+    <script src="../lib/i18n.js"></script>
+    <script src="setup.js"></script>
+  </body>
+</html>

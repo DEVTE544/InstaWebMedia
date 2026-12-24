@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>InstaWebMedia</title>
+    <link rel="stylesheet" href="../lib/ui.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1 id="title">InstaWebMedia</h1>
+        <p id="version" class="version"></p>
+      </div>
+    </header>
+    <section id="updateBanner" class="banner" hidden>
+      <p id="updateBannerText"></p>
+      <div class="banner-actions">
+        <button id="openReleaseBtn" type="button">Open release</button>
+        <button id="dismissUpdateBtn" class="secondary" type="button">Dismiss</button>
+      </div>
+    </section>
+    <p id="status" class="chip">...</p>
+    <p id="account" class="account" dir="ltr" hidden></p>
+    <button id="openSetup" type="button">Setup</button>
+    <button id="pauseBtn" class="secondary" type="button" hidden>Pause</button>
+    <button id="logoutBtn" class="danger" type="button" hidden>Disconnect</button>
+    <script src="../lib/i18n.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
