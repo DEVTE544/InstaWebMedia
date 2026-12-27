@@ -89,6 +89,8 @@
         consecutiveFailures: 0,
         blockedReason: '',
         lastRequestAt: 0,
+        twoStepContext: '',
+        twoStepChallenge: '',
         commentCache: {},
       }
     );

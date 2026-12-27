@@ -52,6 +52,38 @@ h1 { margin: 0; font-size: 22px; line-height: 1.25; }
 label { display: grid; gap: 6px; margin: 12px 0; }
 label span { color: var(--muted); font-size: 13px; }
 #loginForm button, #connectedPanel button, details button { width: 100%; margin-top: 8px; }
+.two-factor-actions:not([hidden]) {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.method-picker:not([hidden]) {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.method-picker-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+#loginForm .method-picker button {
+  margin-top: 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  text-align: start;
+}
+#loginForm .method-picker button:hover { background: #2c3340; }
+#loginForm .method-picker button.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
 details { margin-top: 16px; }
 details input { margin-top: 10px; }
 .message { min-height: 1.2em; margin: 12px 0 0; color: var(--muted); font-size: 13px; }

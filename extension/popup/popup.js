@@ -9,6 +9,7 @@
     openSetup: document.getElementById('openSetup'),
     pauseBtn: document.getElementById('pauseBtn'),
     logoutBtn: document.getElementById('logoutBtn'),
+    message: document.getElementById('message'),
     updateBanner: document.getElementById('updateBanner'),
     updateBannerText: document.getElementById('updateBannerText'),
     openReleaseBtn: document.getElementById('openReleaseBtn'),
@@ -67,7 +68,18 @@
     if (show) els.updateBannerText.textContent = t('updateAvailable', { version: lastUpdate.latest });
   }
 
+  function clearMessage() {
+    els.message.textContent = '';
+    els.message.hidden = true;
+  }
+
+  function showMessage(text) {
+    els.message.textContent = text;
+    els.message.hidden = !text;
+  }
+
   async function refresh() {
+    clearMessage();
     const status = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
     render(status);
     const info = await chrome.runtime.sendMessage({ type: 'CHECK_UPDATES', force: false });
@@ -91,11 +103,12 @@
 
   els.logoutBtn.addEventListener('click', async () => {
     if (!window.confirm(t('confirmDisconnect'))) return;
+    clearMessage();
     els.logoutBtn.disabled = true;
     try {
       const result = await chrome.runtime.sendMessage({ type: 'LOGOUT' });
       await refresh();
-      if (!result || !result.revoked) window.alert(t('disconnectedUnconfirmed'));
+      if (!result || !result.revoked) showMessage(t('disconnectedUnconfirmed'));
     } finally {
       els.logoutBtn.disabled = false;
     }

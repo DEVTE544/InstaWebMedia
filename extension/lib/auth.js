@@ -267,12 +267,283 @@
     });
   }
 
-  async function verifyTwoStepCode(state, context, code) {
+  const SELECTABLE_TWO_STEP_METHODS = ['totp', 'sms', 'whatsapp', 'backup_codes'];
+  const SELECTABLE_TWO_STEP_SET = new Set(SELECTABLE_TWO_STEP_METHODS);
+  const FALLBACK_TWO_STEP_METHODS = ['totp', 'sms', 'backup_codes'];
+  const METHOD_ALIASES = {
+    totp: 'totp',
+    authenticator: 'totp',
+    authentication_app: 'totp',
+    sms: 'sms',
+    whatsapp: 'whatsapp',
+    backup_codes: 'backup_codes',
+    backup_code: 'backup_codes',
+    recovery_codes: 'backup_codes',
+  };
+
+  function normalizeTwoStepMethod(raw) {
+    const key = String(raw || '').trim().toLowerCase();
+    const mapped = METHOD_ALIASES[key] || '';
+    return SELECTABLE_TWO_STEP_SET.has(mapped) ? mapped : '';
+  }
+
+  function extractMaskedHintToken(text) {
+    const value = String(text || '').trim();
+    if (!value || value.length > 120) return '';
+    if (/[(){}\[\]"\\]|com\.bloks|https?:\/\//i.test(value)) return '';
+    const match = value.match(/(?:\+[*•\d]{2,}|[A-Za-z0-9._%+-]*[*•]{2,}[A-Za-z0-9._%+-]*(?:@[A-Za-z0-9.*•-]+\.[A-Za-z]{2,})?)/);
+    if (!match) return '';
+    const token = match[0].trim();
+    if (!/[*•]{2,}/.test(token) || token.length > 40) return '';
+    // Never leak long unmasked digit sequences.
+    if (/\d{5,}/.test(token)) return '';
+    return token;
+  }
+
+  function extractTwoStepMethods(result) {
+    const blob = [];
+    collectStrings(result || {}, blob);
+    const found = new Map();
+    const decoded = blob.map((s) => decodeBloksEscapes(s).trim());
+
+    // Primary: authoritative Bloks method_picker row bindings: (dqa "<id>" "<method>" 0).
+    for (let i = 0; i < decoded.length; i++) {
+      const item = decoded[i];
+      if (!item) continue;
+      for (const m of item.matchAll(/\(dqa\s+"[^"]+"\s+"([^"]+)"\s+0\)/g)) {
+        const id = normalizeTwoStepMethod(m[1]);
+        if (id && !found.has(id)) found.set(id, { id, hint: '' });
+      }
+    }
+
+    // Fallback: previous standalone token matching if Bloks format changes in the future.
+    if (!found.size) {
+      for (let i = 0; i < decoded.length; i++) {
+        const item = decoded[i];
+        if (!item) continue;
+        let id = '';
+        if (/^(?:totp|sms|whatsapp|backup_codes|backup_code|recovery_codes|authenticator|authentication_app)$/i.test(item)) {
+          id = normalizeTwoStepMethod(item);
+        } else if (/^com\.bloks\.www\.two_factor_login\.enter_totp_code$/i.test(item)) {
+          id = 'totp';
+        } else if (/^com\.bloks\.www\.two_factor_login\.enter_backup_code$/i.test(item)) {
+          id = 'backup_codes';
+        } else {
+          const quoted = item.match(/(?:selected_method|method_type|challenge)"?\s*[:=,\s]+\s*"(totp|sms|whatsapp|backup_codes|backup_code|recovery_codes)"/i);
+          if (quoted) id = normalizeTwoStepMethod(quoted[1]);
+        }
+        if (id && !found.has(id)) found.set(id, { id, hint: '' });
+      }
+    }
+
+    // Attach genuinely masked contact hints (e.g. "+**********35") to sms/whatsapp rows only.
+    for (let i = 0; i < decoded.length; i++) {
+      const item = decoded[i];
+      if (!item) continue;
+      const hint = extractMaskedHintToken(item);
+      if (!hint) continue;
+      if (/^sms\b/i.test(item) && found.has('sms') && !found.get('sms').hint) {
+        found.get('sms').hint = hint;
+      } else if (/^whatsapp\b/i.test(item) && found.has('whatsapp') && !found.get('whatsapp').hint) {
+        found.get('whatsapp').hint = hint;
+      } else if (i > 0) {
+        // Fallback check on immediately adjacent label (e.g. "SMS" -> "We'll send a code to +**********35").
+        for (let j = i - 1; j >= i - 4 && j >= 0; j--) {
+          if (/^sms$/i.test(decoded[j]) && found.has('sms') && !found.get('sms').hint) {
+            found.get('sms').hint = hint;
+            break;
+          }
+          if (/^whatsapp$/i.test(decoded[j]) && found.has('whatsapp') && !found.get('whatsapp').hint) {
+            found.get('whatsapp').hint = hint;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!found.size) {
+      return {
+        methods: FALLBACK_TWO_STEP_METHODS.map((id) => ({ id, hint: '' })),
+        fallback: true,
+      };
+    }
+    const ordered = SELECTABLE_TWO_STEP_METHODS.filter((id) => found.has(id)).map((id) => found.get(id));
+    return { methods: ordered, fallback: false };
+  }
+
+  async function openTwoStepMethodPicker(state, context) {
+    if (!context) return null;
+    const payload = {
+      client_input_params: {
+        is_whatsapp_installed: 0,
+        cloud_trust_token: null,
+      },
+      server_params: {
+        should_fallback_to_sms: 0,
+        device_id: state.device.android_device_id,
+        two_step_verification_context: context,
+        flow_source: 'two_factor_login',
+      },
+    };
+    return Api.request('/api/v1/bloks/apps/com.bloks.www.two_step_verification.method_picker/', {
+      method: 'POST',
+      body: {
+        params: Api.dumps(payload),
+        _uuid: state.device.uuid,
+        bk_client_context: Api.dumps({
+          bloks_version: state.device.bloks_versioning_id,
+          styles_id: 'instagram',
+        }),
+        bloks_versioning_id: state.device.bloks_versioning_id,
+      },
+      unsigned: true,
+      headers: { 'X-FB-Friendly-Name': 'IgApi: bloks/apps/com.bloks.www.two_step_verification.method_picker/' },
+      state,
+    });
+  }
+
+  async function selectTwoStepMethodRequest(state, context, selectedMethod) {
+    const payload = {
+      client_input_params: {
+        selected_method: selectedMethod,
+        cloud_trust_token: null,
+        network_bssid: null,
+      },
+      server_params: {
+        should_fallback_to_sms: 0,
+        device_id: state.device.android_device_id,
+        spectra_reg_login_data: null,
+        two_step_verification_context: context,
+        flow_source: 'two_factor_login',
+      },
+    };
+    return Api.request('/api/v1/bloks/async_action/com.bloks.www.two_step_verification.method_picker.navigation.async/', {
+      method: 'POST',
+      body: {
+        params: Api.dumps(payload),
+        _uuid: state.device.uuid,
+        bk_client_context: Api.dumps({
+          bloks_version: state.device.bloks_versioning_id,
+          styles_id: 'instagram',
+        }),
+        bloks_versioning_id: state.device.bloks_versioning_id,
+      },
+      unsigned: true,
+      headers: {
+        'X-FB-Friendly-Name':
+          'IgApi: bloks/async_action/com.bloks.www.two_step_verification.method_picker.navigation.async/',
+      },
+      state,
+    });
+  }
+
+  function extractScreenIdForApp(result, appName) {
+    const text = bloksActionText(result || {});
+    if (!text) return '';
+    const escaped = String(appName || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = text.match(new RegExp(escaped + '"\\s+\\d+\\s+\\d+\\s+\\d+\\s+"([^"]+)"'));
+    return match ? match[1] : '';
+  }
+
+  async function openTwoStepCodeEntry(state, context, method, navResult) {
+    const app =
+      method === 'backup_codes'
+        ? 'com.bloks.www.two_factor_login.enter_backup_code'
+        : method === 'totp'
+          ? 'com.bloks.www.two_factor_login.enter_totp_code'
+          : method === 'sms'
+            ? 'com.bloks.www.two_step_verification.enter_sms_code'
+            : '';
+    if (!app) return null;
+    const serverParams = {
+      two_step_verification_context: context,
+      flow_source: 'two_factor_login',
+      device_id: state.device.android_device_id,
+    };
+    const payload = { server_params: serverParams };
+    if (method === 'sms') {
+      serverParams.opened_from_method_picker = false;
+      const screenId = extractScreenIdForApp(navResult, app);
+      if (screenId) serverParams.INTERNAL_INFRA_screen_id = screenId;
+      payload.client_input_params = { cloud_trust_token: null };
+    }
+    return Api.request('/api/v1/bloks/apps/' + app + '/', {
+      method: 'POST',
+      body: {
+        params: Api.dumps(payload),
+        _uuid: state.device.uuid,
+        bk_client_context: Api.dumps({
+          bloks_version: state.device.bloks_versioning_id,
+          styles_id: 'instagram',
+        }),
+        bloks_versioning_id: state.device.bloks_versioning_id,
+      },
+      unsigned: true,
+      headers: { 'X-FB-Friendly-Name': 'IgApi: bloks/apps/' + app + '/' },
+      state,
+    });
+  }
+
+  async function getTwoStepMethods() {
+    const state = await Session.loadSessionState();
+    const runtime = await Session.loadRuntime();
+    const context = runtime.twoStepContext || '';
+    if (!context) return { ok: false, error: 'no_pending_approval', methods: [] };
+    const res = await openTwoStepMethodPicker(state, context);
+    if (!res || !res.ok) {
+      return {
+        ok: false,
+        error: (res && res.error) || 'method_picker_failed',
+        status: (res && res.status) || 0,
+        methods: [],
+      };
+    }
+    const extracted = extractTwoStepMethods(res.json || res.text || '');
+    return {
+      ok: true,
+      methods: extracted.methods,
+      fallback: extracted.fallback,
+      status: res.status || 0,
+    };
+  }
+
+  async function selectTwoStepMethod(rawMethod) {
+    const method = normalizeTwoStepMethod(rawMethod);
+    if (!method) return { ok: false, error: 'unsupported_method' };
+    const state = await Session.loadSessionState();
+    const runtime = await Session.loadRuntime();
+    const context = runtime.twoStepContext || '';
+    if (!context) return { ok: false, error: 'no_pending_approval' };
+    const res = await selectTwoStepMethodRequest(state, context, method);
+    if (!res || !res.ok) {
+      return {
+        ok: false,
+        error: (res && res.error) || 'method_select_failed',
+        status: (res && res.status) || 0,
+      };
+    }
+    if (method === 'backup_codes' || method === 'totp' || method === 'sms') {
+      await openTwoStepCodeEntry(state, context, method, res.json || res.text || '').catch(() => {});
+    }
+    const latest = await Session.loadRuntime();
+    latest.twoStepChallenge = method;
+    await Session.saveRuntime(latest);
+    return {
+      ok: true,
+      method,
+      status: res.status || 0,
+    };
+  }
+
+  async function verifyTwoStepCode(state, context, code, challenge) {
+    const normalizedCode = String(code || '').replace(/[\s-]+/g, '');
+    const resolvedChallenge =
+      normalizeTwoStepMethod(challenge) || (/^\d{8}$/.test(normalizedCode) ? 'backup_codes' : 'totp');
     const payload = {
       client_input_params: {
         auth_secure_device_id: '',
         block_store_machine_id: '',
-        code: String(code),
+        code: normalizedCode,
         should_trust_device: 1,
         family_device_id: state.device.phone_id,
         device_id: state.device.android_device_id,
@@ -283,7 +554,7 @@
       server_params: {
         should_fallback_to_sms: 0,
         device_id: state.device.android_device_id,
-        challenge: 'totp',
+        challenge: resolvedChallenge,
         two_step_verification_context: context,
         flow_source: 'two_factor_login',
       },
@@ -514,10 +785,17 @@
     const runtime = await Session.loadRuntime();
     runtime.blockedReason = '';
     runtime.consecutiveFailures = 0;
+    runtime.twoStepContext = '';
+    runtime.twoStepChallenge = '';
     await Session.saveRuntime(runtime);
   }
 
   async function login(username, password) {
+    const initialRuntime = await Session.loadRuntime();
+    if (initialRuntime.twoStepChallenge) {
+      initialRuntime.twoStepChallenge = '';
+      await Session.saveRuntime(initialRuntime);
+    }
     const state = await Session.loadSessionState();
     const keys = await fetchPasswordKeys(state);
     if (!keys.ok) return keys;
@@ -547,6 +825,7 @@
         if (context) {
           const runtime = await Session.loadRuntime();
           runtime.twoStepContext = context;
+          runtime.twoStepChallenge = '';
           await Session.saveRuntime(runtime);
           try {
             await openTwoStepEntrypoint(keys.state, context);
@@ -594,18 +873,21 @@
       await persistLogin(username, finished);
       const latest = await Session.loadRuntime();
       latest.twoStepContext = '';
+      latest.twoStepChallenge = '';
       await Session.saveRuntime(latest);
       return finished;
     }
     if (finished && finished.error === 'wrong_session_type') {
       const latest = await Session.loadRuntime();
       latest.twoStepContext = '';
+      latest.twoStepChallenge = '';
       await Session.saveRuntime(latest);
       return finished;
     }
     if (hasLoginSuccessPayload(polled.json || polled)) {
       const latest = await Session.loadRuntime();
       latest.twoStepContext = '';
+      latest.twoStepChallenge = '';
       await Session.saveRuntime(latest);
       return {
         ok: false,
@@ -616,6 +898,7 @@
     if (isApprovalDenied(polled.json || polled)) {
       const latest = await Session.loadRuntime();
       latest.twoStepContext = '';
+      latest.twoStepChallenge = '';
       await Session.saveRuntime(latest);
       return {
         ok: false,
@@ -637,18 +920,46 @@
     const runtime = await Session.loadRuntime();
     const context = (twoFactor && twoFactor.two_step_verification_context) || runtime.twoStepContext || '';
     if (context && verificationCode) {
-      const verified = await verifyTwoStepCode(state, context, verificationCode);
+      const normalizedCode = String(verificationCode).replace(/[\s-]+/g, '');
+      const selected =
+        normalizeTwoStepMethod((twoFactor && (twoFactor.selected_method || twoFactor.challenge)) || '') ||
+        normalizeTwoStepMethod(runtime.twoStepChallenge || '') ||
+        (/^\d{8}$/.test(normalizedCode) ? 'backup_codes' : 'totp');
+      const verified = await verifyTwoStepCode(state, context, normalizedCode, selected);
       const extracted = extractBloksLogin(verified.json || verified.text) || (verified.state && verified.state.auth
         ? Object.assign({ bearer: verified.state.auth.bearer }, Session.parseBearerMeta(verified.state.auth.bearer))
         : null);
       const finished = finishExtractedLogin(extracted, verified.json || verified);
       if (finished && finished.ok) {
         await persistLogin(username, finished);
-        runtime.twoStepContext = '';
-        await Session.saveRuntime(runtime);
         return finished;
       }
-      if (finished && finished.error === 'wrong_session_type') return finished;
+      if (finished && finished.error === 'wrong_session_type') {
+        const latest = await Session.loadRuntime();
+        latest.twoStepContext = '';
+        latest.twoStepChallenge = '';
+        await Session.saveRuntime(latest);
+        return {
+          ok: false,
+          error: 'wrong_session_type',
+          needsTwoFactor: false,
+          needsApproval: false,
+          sessionClientType: finished.sessionClientType || null,
+          status: verified.status || 0,
+        };
+      }
+      // Stay in the Bloks flow — never fall through to legacy accounts/two_factor_login without two_factor_identifier.
+      return {
+        ok: false,
+        error: (finished && finished.error) || 'two_factor_failed',
+        needsTwoFactor: true,
+        sessionClientType: (finished && finished.sessionClientType) || null,
+        status: (verified && verified.status) || 0,
+        twoFactor: {
+          two_step_verification_context: context,
+          selected_method: selected,
+        },
+      };
     }
     if (!verificationCode) {
       return checkApproval(username);
@@ -731,12 +1042,14 @@
     const state = await Session.loadSessionState();
     state.auth = null;
     state.username = '';
+    if (state.device) state.device.mid = '';
     await Session.saveSessionState(state);
     const runtime = await Session.loadRuntime();
     runtime.commentCache = {};
     runtime.blockedReason = '';
     runtime.consecutiveFailures = 0;
     runtime.twoStepContext = '';
+    runtime.twoStepChallenge = '';
     await Session.saveRuntime(runtime);
     const settings = await Session.loadSettings();
     settings.paused = false;
@@ -783,5 +1096,7 @@
     extractTwoStepContext,
     extractBloksLogin,
     checkApproval,
+    getTwoStepMethods,
+    selectTwoStepMethod,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

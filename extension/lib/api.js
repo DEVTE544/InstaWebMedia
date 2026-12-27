@@ -73,9 +73,9 @@
 
   async function captureMeta(state, response, hadAuth) {
     if (hadAuth) {
-      // Disconnected while this request was in flight: do not write the token back.
+      // Disconnected or switched accounts while this request was in flight: do not overwrite the current session.
       const stored = await Session.loadSessionState();
-      if (!stored.auth) return;
+      if (!stored.auth || !state.auth || stored.auth.bearer !== state.auth.bearer) return;
     }
     const mid = response.headers.get('ig-set-x-mid');
     if (mid) state.device.mid = mid;

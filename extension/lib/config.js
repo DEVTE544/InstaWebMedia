@@ -2,7 +2,7 @@
   'use strict';
 
   root.IGCM_CONFIG = {
-    VERSION: '4.0.0',
+    VERSION: '4.1.0',
     ANDROID_ORIGIN: 'https://i.instagram.com',
     CAA_ORIGIN: 'https://b.i.instagram.com',
     ANDROID_IG_APP_ID: '567067343352427',

@@ -6,6 +6,7 @@
   let pendingUsername = '';
   let pendingPassword = '';
   let waitingApproval = false;
+  let selectedTwoStepMethod = '';
   let approvalTimer = null;
   let approvalInFlight = false;
   let busy = false;
@@ -27,10 +28,92 @@
     pendingPassword = '';
     waitingApproval = false;
     pendingTwoFactor = null;
+    selectedTwoStepMethod = '';
     els.approvedBtn.hidden = true;
     els.approvalHint.hidden = true;
     els.twoFactorWrap.hidden = true;
+    els.tryAnotherWayBtn.hidden = true;
+    els.methodPicker.hidden = true;
+    els.methodPicker.replaceChildren();
     els.code.value = '';
+  }
+
+  function methodLabel(item) {
+    const map = {
+      totp: 'methodTotp',
+      sms: 'methodSms',
+      whatsapp: 'methodWhatsapp',
+      backup_codes: 'methodBackupCodes',
+    };
+    const base = t(map[item.id] || 'methodTotp');
+    return item.hint ? base + ' (' + item.hint + ')' : base;
+  }
+
+  function methodHintText(method) {
+    const map = {
+      totp: 'codeHintTotp',
+      sms: 'codeHintSms',
+      whatsapp: 'codeHintWhatsapp',
+      backup_codes: 'codeHintBackupCodes',
+    };
+    return t(map[method] || 'codeHintTotp');
+  }
+
+  function setMethodButtonsDisabled(disabled) {
+    els.tryAnotherWayBtn.disabled = Boolean(disabled);
+    els.methodPicker.querySelectorAll('button').forEach((btn) => {
+      btn.disabled = Boolean(disabled);
+    });
+  }
+
+  function renderMethodPicker(methods) {
+    els.methodPicker.replaceChildren();
+    const title = document.createElement('p');
+    title.className = 'method-picker-title';
+    title.textContent = t('chooseMethod');
+    els.methodPicker.appendChild(title);
+    for (const item of methods) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.method = item.id;
+      btn.textContent = methodLabel(item);
+      if (item.id === selectedTwoStepMethod) btn.classList.add('active');
+      btn.addEventListener('click', () => {
+        selectMethod(item.id);
+      });
+      els.methodPicker.appendChild(btn);
+    }
+    els.methodPicker.hidden = false;
+  }
+
+  async function selectMethod(method) {
+    if (busy) return;
+    els.message.classList.remove('ok');
+    els.message.textContent = '';
+    setBusy(true);
+    try {
+      const result = await chrome.runtime.sendMessage({
+        type: 'TWO_STEP_SELECT_METHOD',
+        method,
+      });
+      if (!result || !result.ok) {
+        els.message.textContent = t('methodSelectFailed');
+        return;
+      }
+      stopApprovalPoll();
+      waitingApproval = false;
+      selectedTwoStepMethod = result.method || method;
+      if (pendingTwoFactor) pendingTwoFactor.selected_method = selectedTwoStepMethod;
+      els.approvedBtn.hidden = true;
+      els.approvalHint.hidden = false;
+      els.approvalHint.textContent = methodHintText(selectedTwoStepMethod);
+      els.methodPicker.querySelectorAll('button').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.method === selectedTwoStepMethod);
+      });
+      els.code.focus();
+    } finally {
+      setBusy(false);
+    }
   }
 
   function accountLabel(status) {
@@ -48,6 +131,7 @@
     els.replaceBtn.disabled = busy;
     els.pauseBtn.disabled = busy;
     els.logoutBtn.disabled = busy;
+    setMethodButtonsDisabled(busy);
     els.loginBtn.textContent = busy ? t('connecting') : t('login');
   }
 
@@ -131,6 +215,8 @@
     password: document.getElementById('password'),
     code: document.getElementById('code'),
     twoFactorWrap: document.getElementById('twoFactorWrap'),
+    tryAnotherWayBtn: document.getElementById('tryAnotherWayBtn'),
+    methodPicker: document.getElementById('methodPicker'),
     approvalHint: document.getElementById('approvalHint'),
     approvedBtn: document.getElementById('approvedBtn'),
     bearer: document.getElementById('bearer'),
@@ -162,7 +248,8 @@
     els.passLabel.textContent = t('password');
     els.codeLabel.textContent = t('twoFactor');
     els.loginBtn.textContent = busy ? t('connecting') : t('login');
-    els.approvalHint.textContent = t('approvalNeeded');
+    els.tryAnotherWayBtn.textContent = t('tryAnotherWay');
+    els.approvalHint.textContent = selectedTwoStepMethod ? methodHintText(selectedTwoStepMethod) : t('approvalNeeded');
     els.approvedBtn.textContent = t('approvedContinue');
     els.advancedLabel.textContent = t('advanced');
     els.saveTokenBtn.textContent = t('saveToken');
@@ -173,7 +260,7 @@
     els.checkUpdatesBtn.textContent = t('checkUpdates');
     els.openReleaseBtn.textContent = t('openRelease');
     els.dismissUpdateBtn.textContent = t('dismissUpdate');
-    els.version.textContent = t('versionLabel', { version: (currentStatus && currentStatus.version) || '4.0.0' });
+    els.version.textContent = t('versionLabel', { version: (currentStatus && currentStatus.version) || '4.1.0' });
     renderStatus(currentStatus);
     renderUpdate(lastUpdate);
   }
@@ -238,17 +325,23 @@
       if (els.code.value.trim()) {
         setBusy(true);
         try {
+          const payload = Object.assign({}, pendingTwoFactor || {});
+          if (selectedTwoStepMethod) payload.selected_method = selectedTwoStepMethod;
           const result = await chrome.runtime.sendMessage({
             type: 'LOGIN_2FA',
             username: pendingUsername,
             code: els.code.value,
-            twoFactor: pendingTwoFactor,
+            twoFactor: payload,
           });
           if (result && result.ok) {
             finishApprovalWait();
             await refresh(t('loginSuccess'));
+          } else if (result && result.error === 'wrong_session_type') {
+            finishApprovalWait();
+            els.message.textContent = t('sessionSaveFailed');
           } else {
-            els.message.textContent = t('loginFailed');
+            if (result && result.twoFactor) pendingTwoFactor = result.twoFactor;
+            els.message.textContent = t('twoFactorFailed');
           }
         } finally {
           setBusy(false);
@@ -278,9 +371,14 @@
       pendingPassword = '';
       if (result && (result.needsTwoFactor || result.needsApproval || result.needsChallenge)) {
         pendingTwoFactor = result.twoFactor || {};
+        selectedTwoStepMethod = '';
         waitingApproval = Boolean(result.needsApproval || result.needsChallenge);
         els.twoFactorWrap.hidden = false;
+        els.tryAnotherWayBtn.hidden = !Boolean(pendingTwoFactor.two_step_verification_context);
+        els.methodPicker.hidden = true;
+        els.methodPicker.replaceChildren();
         els.approvalHint.hidden = !waitingApproval;
+        els.approvalHint.textContent = t('approvalNeeded');
         els.approvedBtn.hidden = !waitingApproval;
         els.message.textContent = waitingApproval ? t('approvalNeeded') : '';
         if (waitingApproval) startApprovalPoll();
@@ -305,6 +403,24 @@
     try {
       const approved = await checkApprovalOnce();
       if (!approved && waitingApproval) els.message.textContent = t('approvalNeeded');
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  els.tryAnotherWayBtn.addEventListener('click', async () => {
+    if (busy) return;
+    els.message.classList.remove('ok');
+    els.message.textContent = t('loadingMethods');
+    setBusy(true);
+    try {
+      const result = await chrome.runtime.sendMessage({ type: 'TWO_STEP_METHODS' });
+      if (!result || !result.ok || !Array.isArray(result.methods) || !result.methods.length) {
+        els.message.textContent = t('methodLoadFailed');
+        return;
+      }
+      els.message.textContent = '';
+      renderMethodPicker(result.methods);
     } finally {
       setBusy(false);
     }

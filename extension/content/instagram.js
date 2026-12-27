@@ -23,6 +23,8 @@
   let lang = 'en';
   let status = { loggedIn: false, blockedReason: '' };
   let reloadHintShown = false;
+  let observer = null;
+  let listenersBound = false;
 
   function t(key) {
     const en = {
@@ -328,18 +330,40 @@
     document.documentElement.appendChild(banner);
   }
 
+  function startObserver() {
+    if (observer) return;
+    observer = new MutationObserver(scheduleScan);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  async function handleTabWake() {
+    if (observer) {
+      scheduleScan();
+      return;
+    }
+    await refreshStatus();
+    if (!pageLooksLoggedIn() && !status.loggedIn) return;
+    startObserver();
+    scheduleScan();
+  }
+
+  function bindWakeListeners() {
+    if (listenersBound) return;
+    listenersBound = true;
+    // Storage is not readable from this page, so re-check status when the tab is used again.
+    window.addEventListener('focus', handleTabWake);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) handleTabWake();
+    });
+  }
+
   async function boot() {
+    bindWakeListeners();
     await refreshStatus();
     maybeShowUpdateNotice().catch(() => {});
     if (!pageLooksLoggedIn() && !status.loggedIn) return;
+    startObserver();
     scan();
-    const observer = new MutationObserver(scheduleScan);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-    // Storage is not readable from this page, so re-check status when the tab is used again.
-    window.addEventListener('focus', scheduleScan);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) scheduleScan();
-    });
   }
 
   if (document.readyState === 'loading') {

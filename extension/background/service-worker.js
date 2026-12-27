@@ -15,9 +15,11 @@ importScripts(
 );
 
 // Keep the saved token out of reach of scripts running in web pages.
-const storageLocked = chrome.storage.local
-  .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-  .catch((err) => console.warn('Could not restrict storage access', err));
+const storageLocked = (
+  typeof chrome.storage.local.setAccessLevel === 'function'
+    ? chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+    : Promise.resolve()
+).catch((err) => console.warn('Could not restrict storage access', err));
 
 // The only messages the script on instagram.com may send.
 const CONTENT_MESSAGES = new Set([
@@ -76,6 +78,12 @@ async function handleMessage(message) {
   if (type === 'CHECK_APPROVAL') {
     const result = await IGCMAuth.checkApproval(String(message.username || '').trim());
     return sanitizeAuthResult(result);
+  }
+  if (type === 'TWO_STEP_METHODS') {
+    return IGCMAuth.getTwoStepMethods();
+  }
+  if (type === 'TWO_STEP_SELECT_METHOD') {
+    return IGCMAuth.selectTwoStepMethod(String(message.method || '').trim());
   }
   if (type === 'LOGIN_2FA') {
     const result = await IGCMAuth.loginTwoFactor(
@@ -144,6 +152,7 @@ function sanitizeAuthResult(result) {
           two_factor_identifier: result.twoFactor && result.twoFactor.two_factor_identifier,
           totp_two_factor_on: Boolean(result.twoFactor && result.twoFactor.totp_two_factor_on),
           two_step_verification_context: (result.twoFactor && result.twoFactor.two_step_verification_context) || '',
+          selected_method: (result.twoFactor && result.twoFactor.selected_method) || '',
         }
       : null,
     sessionClientType: result.sessionClientType || null,

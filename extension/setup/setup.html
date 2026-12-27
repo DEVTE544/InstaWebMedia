@@ -54,6 +54,10 @@
           <label id="twoFactorWrap" hidden>
             <span id="codeLabel">Verification code</span>
             <input id="code" name="code" inputmode="numeric" />
+            <div class="two-factor-actions">
+              <button id="tryAnotherWayBtn" class="ghost" type="button" hidden>Try another way</button>
+            </div>
+            <div id="methodPicker" class="method-picker" hidden></div>
           </label>
           <p id="approvalHint" class="muted" hidden></p>
           <button id="loginBtn" type="submit">Connect</button>
