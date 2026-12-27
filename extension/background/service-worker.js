@@ -14,7 +14,29 @@ importScripts(
   '../lib/comments.js'
 );
 
+// Keep the saved token out of reach of scripts running in web pages.
+const storageLocked = chrome.storage.local
+  .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+  .catch((err) => console.warn('Could not restrict storage access', err));
+
+// The only messages the script on instagram.com may send.
+const CONTENT_MESSAGES = new Set([
+  'GET_STATUS',
+  'GET_COMMENT_MEDIA',
+  'OPEN_SETUP',
+  'CHECK_UPDATES',
+  'SKIP_UPDATE',
+  'OPEN_RELEASE',
+]);
+
+function isAllowedSender(message, sender) {
+  if (!sender || sender.id !== chrome.runtime.id) return false;
+  if (String(sender.url || '').startsWith(chrome.runtime.getURL(''))) return true;
+  return CONTENT_MESSAGES.has(message && message.type);
+}
+
 async function boot() {
+  await storageLocked;
   const state = await IGCMSession.loadSessionState();
   await IGCMDnr.applyAndroidHeaderRules(state.device.user_agent);
   checkUpdates(false).catch(() => {});
@@ -30,7 +52,11 @@ chrome.runtime.onStartup.addListener(() => {
 
 boot();
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!isAllowedSender(message, sender)) {
+    sendResponse({ ok: false, error: 'forbidden' });
+    return false;
+  }
   handleMessage(message)
     .then(sendResponse)
     .catch((err) => sendResponse({ ok: false, error: String(err && err.message ? err.message : err) }));
@@ -64,8 +90,13 @@ async function handleMessage(message) {
   }
   if (type === 'SAVE_BEARER') return IGCMAuth.saveBearer(message.bearer || '');
   if (type === 'LOGOUT') {
-    await IGCMAuth.clearAuth();
-    return { ok: true };
+    let revoked = false;
+    try {
+      revoked = await IGCMAuth.revokeSession();
+    } finally {
+      await IGCMAuth.clearAuth();
+    }
+    return { ok: true, revoked };
   }
   if (type === 'PAUSE') return IGCMAuth.setPaused(true);
   if (type === 'RESUME') return IGCMAuth.setPaused(false);
@@ -96,103 +127,6 @@ async function handleMessage(message) {
     }
     await chrome.tabs.create({ url });
     return { ok: true };
-  }
-  if (type === 'PROBE_KEYS') {
-    const state = await IGCMSession.loadSessionState();
-    const keys = await IGCMAuth.fetchPasswordKeys(state);
-    return { ok: keys.ok, status: keys.status || 0, hasKey: Boolean(keys.keyId && keys.pub), error: keys.error || '' };
-  }
-  if (type === 'PROBE_USDID') {
-    const state = await IGCMSession.loadSessionState();
-    let registered = false;
-    let error = '';
-    try {
-      registered = await IGCMUsdid.register(state);
-    } catch (err) {
-      error = String(err && err.message ? err.message : err);
-    }
-    const next = await IGCMSession.loadSessionState();
-    return {
-      registered,
-      stored: Boolean(next.device && next.device.usdidRegistered),
-      hasKey: Boolean(next.device && next.device.usdidJwk),
-      error,
-    };
-  }
-  if (type === 'PROBE_CAA_SEND') {
-    const state = await IGCMSession.loadSessionState();
-    const keys = await IGCMAuth.fetchPasswordKeys(state);
-    if (!keys.ok) return { ok: false, error: keys.error || 'missing_password_key' };
-    const prepared = await IGCMAuth.caaPrepare('iwm_probe_user_does_not_exist', keys.state);
-    const enc = await IGCMPassword.encryptPassword('not-a-real-password', keys.keyId, keys.pub);
-    const aac =
-      (prepared && prepared.aac) ||
-      JSON.stringify({ aac_init_timestamp: Math.floor(Date.now() / 1000), aacjid: crypto.randomUUID(), aaccs: '' });
-    const sent = await IGCMAuth.caaSendLogin(
-      'iwm_probe_user_does_not_exist',
-      'not-a-real-password',
-      enc,
-      keys.state,
-      aac,
-      prepared.waterfall
-    );
-    const blob = [];
-    const collect = (value) => {
-      if (typeof value === 'string') blob.push(value);
-      else if (Array.isArray(value)) value.forEach(collect);
-      else if (value && typeof value === 'object') Object.values(value).forEach(collect);
-    };
-    collect(sent.json || sent.text || '');
-    const text = blob.join('\n');
-    return {
-      status: sent.status || 0,
-      fallback: /CAA_LOGIN_FALLBACK/i.test(text),
-      twoFactor: /two_step|two_factor/i.test(text),
-      invalid: /invalid|incorrect|password|user/i.test(text),
-      hasLoginResponse: /login_response/i.test(text),
-    };
-  }
-  if (type === 'PROBE_CAA') {
-    const state = await IGCMSession.loadSessionState();
-    const prepared = await IGCMAuth.caaPrepare('iwm_probe_user_does_not_exist', state);
-    const json = prepared && prepared.res && prepared.res.json;
-    return {
-      ok: Boolean(prepared && prepared.res && prepared.res.ok),
-      status: prepared && prepared.res && prepared.res.status,
-      aac: Boolean(prepared && prepared.aac),
-      topKeys: json && typeof json === 'object' ? Object.keys(json).slice(0, 12) : [],
-      hasLayout: Boolean(json && json.layout),
-      payloadKeys: json && json.layout && json.layout.bloks_payload ? Object.keys(json.layout.bloks_payload).slice(0, 12) : [],
-      dataCount: json && json.layout && json.layout.bloks_payload && Array.isArray(json.layout.bloks_payload.data)
-        ? json.layout.bloks_payload.data.length
-        : 0,
-      dataKeys: json && json.layout && json.layout.bloks_payload && Array.isArray(json.layout.bloks_payload.data)
-        ? json.layout.bloks_payload.data
-            .map((node) => (node && node.data && node.data.key) || (node && node.type) || '')
-            .filter((key) => /AAC|aac|ACCESS|CONTEXT/i.test(key))
-            .slice(0, 30)
-        : [],
-      aacShape: (() => {
-        const nodes = json && json.layout && json.layout.bloks_payload && json.layout.bloks_payload.data;
-        if (!Array.isArray(nodes)) return null;
-        const node = nodes.find((item) => item && item.data && item.data.key === 'CAA_ACCOUNT_ACCESS_CONTEXT:aac');
-        if (!node) return null;
-        const payload = node.data;
-        return {
-          keys: Object.keys(payload),
-          initialType: typeof payload.initial,
-          initialLen: typeof payload.initial === 'string' ? payload.initial.length : 0,
-          lispyType: typeof payload.initial_lispy,
-          lispyLen: typeof payload.initial_lispy === 'string' ? payload.initial_lispy.length : 0,
-          lispyKind: typeof payload.initial_lispy === 'string'
-            ? (/^"/.test(payload.initial_lispy) ? 'quoted' : /^\(/.test(payload.initial_lispy) ? 'list' : 'other')
-            : 'none',
-          lispyCodes: typeof payload.initial_lispy === 'string' && payload.initial_lispy.length <= 16
-            ? Array.from(payload.initial_lispy).map((ch) => ch.charCodeAt(0))
-            : [],
-        };
-      })(),
-    };
   }
   return { ok: false, error: 'unknown_message' };
 }

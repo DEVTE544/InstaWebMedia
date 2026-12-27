@@ -93,8 +93,9 @@
     if (!window.confirm(t('confirmDisconnect'))) return;
     els.logoutBtn.disabled = true;
     try {
-      await chrome.runtime.sendMessage({ type: 'LOGOUT' });
+      const result = await chrome.runtime.sendMessage({ type: 'LOGOUT' });
       await refresh();
+      if (!result || !result.revoked) window.alert(t('disconnectedUnconfirmed'));
     } finally {
       els.logoutBtn.disabled = false;
     }

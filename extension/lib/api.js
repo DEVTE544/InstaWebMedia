@@ -63,7 +63,20 @@
     return Object.assign(headers, extra || {});
   }
 
-  async function captureMeta(state, response) {
+  function isAllowedUrl(url) {
+    try {
+      return [CONFIG.ANDROID_ORIGIN, CONFIG.CAA_ORIGIN].includes(new URL(url).origin);
+    } catch {
+      return false;
+    }
+  }
+
+  async function captureMeta(state, response, hadAuth) {
+    if (hadAuth) {
+      // Disconnected while this request was in flight: do not write the token back.
+      const stored = await Session.loadSessionState();
+      if (!stored.auth) return;
+    }
     const mid = response.headers.get('ig-set-x-mid');
     if (mid) state.device.mid = mid;
     const auth = response.headers.get('ig-set-authorization');
@@ -90,12 +103,15 @@
 
   async function request(path, options) {
     const opts = options || {};
+    const origin = opts.origin || CONFIG.ANDROID_ORIGIN;
+    const url = path.startsWith('http') ? path : origin + path;
+    // Credentials may only ever be sent to Instagram's API hosts.
+    if (!isAllowedUrl(url)) return { ok: false, error: 'blocked_destination', status: 0 };
     const turn = await waitTurn();
     if (turn.blocked) return { ok: false, error: turn.reason, status: 429 };
     const state = opts.state || (await Session.loadSessionState());
     await root.IGCMDnr.applyAndroidHeaderRules(state.device.user_agent);
-    const origin = opts.origin || CONFIG.ANDROID_ORIGIN;
-    const url = path.startsWith('http') ? path : origin + path;
+    const hadAuth = Boolean(state.auth && state.auth.bearer);
     const headers = buildHeaders(state, opts.headers);
     const init = {
       method: opts.method || (opts.body ? 'POST' : 'GET'),
@@ -118,7 +134,7 @@
     try {
       const response = await fetch(url, init);
       clearTimeout(timer);
-      await captureMeta(state, response);
+      await captureMeta(state, response, hadAuth);
       const text = await response.text();
       let json = null;
       try {

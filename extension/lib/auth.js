@@ -705,6 +705,28 @@
     return { ok: true, ...meta };
   }
 
+  // Ask Instagram to end the session. Returns false when that was not confirmed.
+  async function revokeSession() {
+    const state = await Session.loadSessionState();
+    if (!state.auth || !state.auth.bearer) return true;
+    try {
+      const res = await Api.request('/api/v1/accounts/logout/', {
+        method: 'POST',
+        body: {
+          phone_id: state.device.phone_id,
+          guid: state.device.uuid,
+          device_id: state.device.android_device_id,
+          _uuid: state.device.uuid,
+        },
+        state,
+      });
+      const json = res.json || {};
+      return Boolean((res.ok && json.status === 'ok') || json.message === 'login_required');
+    } catch {
+      return false;
+    }
+  }
+
   async function clearAuth() {
     const state = await Session.loadSessionState();
     state.auth = null;
@@ -751,6 +773,7 @@
     loginTwoFactor,
     saveBearer,
     clearAuth,
+    revokeSession,
     setPaused,
     getStatus,
     fetchPasswordKeys,
