@@ -211,12 +211,12 @@
     if (!window.confirm(t(confirmKey))) return false;
     setBusy(true);
     try {
-      await chrome.runtime.sendMessage({ type: 'LOGOUT' });
+      const result = await chrome.runtime.sendMessage({ type: 'LOGOUT' });
       finishApprovalWait();
       pendingUsername = '';
       els.message.classList.remove('ok');
       await refresh();
-      els.message.textContent = t('disconnected');
+      els.message.textContent = t(result && result.revoked ? 'disconnected' : 'disconnectedUnconfirmed');
       return true;
     } finally {
       setBusy(false);

@@ -335,15 +335,11 @@
     scan();
     const observer = new MutationObserver(scheduleScan);
     observer.observe(document.documentElement, { childList: true, subtree: true });
-    try {
-      chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== 'local') return;
-        if (!changes.iwm_session_v4 && !changes.iwm_settings_v4) return;
-        refreshStatus().then(() => scan());
-      });
-    } catch {
-      showReloadHint();
-    }
+    // Storage is not readable from this page, so re-check status when the tab is used again.
+    window.addEventListener('focus', scheduleScan);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) scheduleScan();
+    });
   }
 
   if (document.readyState === 'loading') {
