@@ -1,6 +1,31 @@
 (function () {
   'use strict';
 
+  const ERROR_KEY_MAP = {
+    bad_password: 'errBadPassword',
+    user_not_found_or_ip_blocked: 'errUserNotFoundOrIp',
+    challenge_required: 'errChallengeRequired',
+    account_suspended: 'errAccountSuspended',
+    rate_limited: 'errRateLimited',
+    timeout: 'errTimeout',
+    network_error: 'errNetworkError',
+    needs_upgrade: 'errNeedsUpgrade',
+    wrong_session_type: 'errWrongSessionType',
+    session_extract_failed: 'errSessionExtractFailed',
+    approval_denied: 'errApprovalDenied',
+    no_pending_approval: 'errNoPendingApproval',
+    two_factor_invalid_code: 'errTwoFactorInvalidCode',
+    two_factor_expired: 'errTwoFactorExpired',
+    two_factor_rate_limited: 'errTwoFactorRateLimited',
+    method_send_failed: 'errMethodSendFailed',
+    method_picker_failed: 'methodLoadFailed',
+    missing_password_key: 'errMissingPasswordKey',
+    invalid_token: 'tokenInvalid',
+  };
+  const UNCLASSIFIED_DETAIL_CODES = new Set(['login_failed', 'two_factor_failed', 'method_send_failed']);
+  const POLL_BACKOFF_MS = [7500, 7500, 10000, 12000, 15000];
+  const APPROVAL_DELAY_NOTICE_MS = 25000;
+
   let lang = 'en';
   let pendingTwoFactor = null;
   let pendingUsername = '';
@@ -9,6 +34,13 @@
   let selectedTwoStepMethod = '';
   let approvalTimer = null;
   let approvalInFlight = false;
+  let pollGen = 0;
+  let pollAttempt = 0;
+  let approvalStartedAt = 0;
+  let approvalDelayVisible = false;
+  let methodPickerItems = [];
+  let methodPickerFallback = null;
+  let lastMessageState = null;
   let busy = false;
   let currentStatus = { loggedIn: false };
 
@@ -16,25 +48,105 @@
     return IGCMI18n.t(lang, key, vars);
   }
 
+  function clearMessage() {
+    lastMessageState = null;
+    els.message.classList.remove('ok', 'warn', 'error');
+    els.message.textContent = '';
+    els.messageDetail.textContent = '';
+    els.messageDetail.hidden = true;
+  }
+
+  function renderLastMessage() {
+    els.message.classList.remove('ok', 'warn', 'error');
+    els.messageDetail.textContent = '';
+    els.messageDetail.hidden = true;
+    if (!lastMessageState) {
+      els.message.textContent = '';
+      return;
+    }
+    if (lastMessageState.tone) els.message.classList.add(lastMessageState.tone);
+    els.message.textContent = t(lastMessageState.key, lastMessageState.vars);
+    if (lastMessageState.detail) {
+      els.messageDetail.textContent = lastMessageState.detail;
+      els.messageDetail.hidden = false;
+    }
+  }
+
+  function showMessage(key, tone, detail, vars) {
+    lastMessageState = {
+      key,
+      tone: tone || '',
+      detail: detail ? String(detail) : '',
+      vars: vars || null,
+    };
+    renderLastMessage();
+  }
+
+  function resolveErrorMessage(result, fallbackKey) {
+    const code = (result && (result.errorCode || result.error)) || '';
+    const key = ERROR_KEY_MAP[code] || fallbackKey || 'loginFailed';
+    const rawDetail = result && typeof result.detail === 'string' ? result.detail.trim() : '';
+    const detail = UNCLASSIFIED_DETAIL_CODES.has(code) ? rawDetail : '';
+    const tone =
+      code === 'rate_limited' ||
+      code === 'two_factor_rate_limited' ||
+      code === 'timeout' ||
+      code === 'network_error'
+        ? 'warn'
+        : 'error';
+    return { code, key, detail, tone };
+  }
+
+  function showError(result, fallbackKey) {
+    const resolved = resolveErrorMessage(result, fallbackKey);
+    showMessage(resolved.key, resolved.tone, resolved.detail);
+    return resolved;
+  }
+
+  function updateMethodNotice() {
+    if (methodPickerFallback === null) {
+      els.methodNotice.hidden = true;
+      els.methodNotice.classList.remove('fallback');
+      els.methodNotice.textContent = '';
+      return;
+    }
+    els.methodNotice.hidden = false;
+    els.methodNotice.classList.toggle('fallback', Boolean(methodPickerFallback));
+    els.methodNotice.textContent = t(methodPickerFallback ? 'methodsFallbackNotice' : 'methodsConfirmedNotice');
+  }
+
+  function updateApprovalDelayNotice() {
+    els.approvalDelayNotice.hidden = !approvalDelayVisible;
+    els.approvalDelayNotice.textContent = approvalDelayVisible ? t('approvalDelayedHint') : '';
+  }
+
   function stopApprovalPoll() {
     if (approvalTimer) {
-      clearInterval(approvalTimer);
+      clearTimeout(approvalTimer);
       approvalTimer = null;
     }
   }
 
   function finishApprovalWait() {
+    pollGen++;
     stopApprovalPoll();
+    pollAttempt = 0;
+    approvalStartedAt = 0;
+    approvalDelayVisible = false;
     pendingPassword = '';
     waitingApproval = false;
     pendingTwoFactor = null;
     selectedTwoStepMethod = '';
+    methodPickerItems = [];
+    methodPickerFallback = null;
     els.approvedBtn.hidden = true;
     els.approvalHint.hidden = true;
     els.twoFactorWrap.hidden = true;
     els.tryAnotherWayBtn.hidden = true;
     els.methodPicker.hidden = true;
     els.methodPicker.replaceChildren();
+    updateMethodNotice();
+    updateApprovalDelayNotice();
     els.code.value = '';
   }
 
@@ -66,13 +178,15 @@
     });
   }
 
-  function renderMethodPicker(methods) {
+  function renderMethodPicker(methods, isFallback) {
+    methodPickerItems = Array.isArray(methods) ? methods.slice() : [];
+    methodPickerFallback = Boolean(isFallback);
     els.methodPicker.replaceChildren();
     const title = document.createElement('p');
     title.className = 'method-picker-title';
     title.textContent = t('chooseMethod');
     els.methodPicker.appendChild(title);
-    for (const item of methods) {
+    for (const item of methodPickerItems) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.dataset.method = item.id;
@@ -84,12 +198,16 @@
       els.methodPicker.appendChild(btn);
     }
     els.methodPicker.hidden = false;
+    updateMethodNotice();
   }
 
   async function selectMethod(method) {
     if (busy) return;
-    els.message.classList.remove('ok');
-    els.message.textContent = '';
+    clearMessage();
+    // Stop approval polling and invalidate any in-flight poll response before switching methods.
+    pollGen++;
+    stopApprovalPoll();
+    const prevWaiting = waitingApproval;
     setBusy(true);
     try {
       const result = await chrome.runtime.sendMessage({
@@ -97,10 +215,23 @@
         method,
       });
       if (!result || !result.ok) {
-        els.message.textContent = t('methodSelectFailed');
+        const code = (result && (result.errorCode || result.error)) || '';
+        if (code === 'two_factor_expired' || code === 'no_pending_approval') {
+          finishApprovalWait();
+          showError(result, 'errNoPendingApproval');
+          return;
+        }
+        // Keep picker open; if no code method is selected yet, keep manual phone approval button visible.
+        els.methodPicker.hidden = false;
+        if (!selectedTwoStepMethod && prevWaiting) {
+          waitingApproval = true;
+          els.approvedBtn.hidden = false;
+        }
+        showError(result, 'errMethodSendFailed');
         return;
       }
-      stopApprovalPoll();
+      approvalDelayVisible = false;
+      updateApprovalDelayNotice();
       waitingApproval = false;
       selectedTwoStepMethod = result.method || method;
       if (pendingTwoFactor) pendingTwoFactor.selected_method = selectedTwoStepMethod;
@@ -153,47 +284,82 @@
       els.password.value = '';
     }
     if (successMessage) {
-      els.message.classList.add('ok');
-      els.message.textContent = successMessage;
+      showMessage(successMessage, 'ok');
     }
   }
 
+  function maybeShowDelayNotice() {
+    if (waitingApproval && approvalStartedAt && Date.now() - approvalStartedAt >= APPROVAL_DELAY_NOTICE_MS) {
+      approvalDelayVisible = true;
+      updateApprovalDelayNotice();
+    }
+  }
+
+  function scheduleNextPoll(delayMs, gen) {
+    stopApprovalPoll();
+    if (!waitingApproval || gen !== pollGen) return;
+    approvalTimer = setTimeout(async () => {
+      if (!waitingApproval || gen !== pollGen) return;
+      const outcome = await checkApprovalOnce().catch(() => ({ done: false, retryAfterMs: 0 }));
+      if (!waitingApproval || gen !== pollGen || (outcome && outcome.done)) return;
+      pollAttempt++;
+      maybeShowDelayNotice();
+      const backoff = POLL_BACKOFF_MS[Math.min(pollAttempt, POLL_BACKOFF_MS.length - 1)];
+      const nextDelay = (outcome && outcome.retryAfterMs) || backoff;
+      scheduleNextPoll(nextDelay, gen);
+    }, delayMs);
+  }
+
   async function checkApprovalOnce() {
-    if (approvalInFlight) return false;
+    if (approvalInFlight) return { done: false, retryAfterMs: 0 };
+    const gen = pollGen;
     approvalInFlight = true;
     try {
       const result = await chrome.runtime.sendMessage({
         type: 'CHECK_APPROVAL',
         username: pendingUsername,
       });
+      if (gen !== pollGen) return { done: true, stale: true, retryAfterMs: 0 };
       if (result && result.ok) {
         finishApprovalWait();
-        await refresh(t('loginSuccess'));
-        return true;
+        await refresh('loginSuccess');
+        return { done: true, ok: true, retryAfterMs: 0 };
       }
-      if (result && (result.error === 'approval_denied' || result.error === 'no_pending_approval')) {
+      const code = (result && (result.errorCode || result.error)) || '';
+      if (
+        code === 'approval_denied' ||
+        code === 'no_pending_approval' ||
+        code === 'two_factor_expired' ||
+        code === 'session_extract_failed' ||
+        code === 'wrong_session_type'
+      ) {
         finishApprovalWait();
-        els.message.classList.remove('ok');
-        els.message.textContent = t('approvalDenied');
-        return false;
+        showError(result, 'errApprovalDenied');
+        return { done: true, retryAfterMs: 0 };
       }
-      if (result && (result.error === 'session_extract_failed' || result.error === 'wrong_session_type')) {
-        finishApprovalWait();
-        els.message.classList.remove('ok');
-        els.message.textContent = t('sessionSaveFailed');
-        return false;
+      if (
+        result &&
+        result.retryable &&
+        (code === 'rate_limited' || code === 'timeout' || code === 'network_error')
+      ) {
+        showMessage(code === 'rate_limited' ? 'errRateLimited' : 'pollPausedTransient', 'warn');
+        return { done: false, retryAfterMs: Number(result.retryAfterMs) || 0 };
       }
-      return false;
+      maybeShowDelayNotice();
+      return { done: false, retryAfterMs: 0 };
     } finally {
       approvalInFlight = false;
     }
   }
 
   function startApprovalPoll() {
+    pollGen++;
     stopApprovalPoll();
-    approvalTimer = setInterval(() => {
-      checkApprovalOnce().catch(() => {});
-    }, 7500);
+    pollAttempt = 0;
+    approvalStartedAt = Date.now();
+    approvalDelayVisible = false;
+    updateApprovalDelayNotice();
+    scheduleNextPoll(POLL_BACKOFF_MS[0], pollGen);
   }
 
   const els = {
@@ -217,10 +383,13 @@
     twoFactorWrap: document.getElementById('twoFactorWrap'),
     tryAnotherWayBtn: document.getElementById('tryAnotherWayBtn'),
     methodPicker: document.getElementById('methodPicker'),
+    methodNotice: document.getElementById('methodNotice'),
     approvalHint: document.getElementById('approvalHint'),
+    approvalDelayNotice: document.getElementById('approvalDelayNotice'),
     approvedBtn: document.getElementById('approvedBtn'),
     bearer: document.getElementById('bearer'),
     message: document.getElementById('message'),
+    messageDetail: document.getElementById('messageDetail'),
     form: document.getElementById('loginForm'),
     connectedPanel: document.getElementById('connectedPanel'),
     loginPanel: document.getElementById('loginPanel'),
@@ -260,7 +429,14 @@
     els.checkUpdatesBtn.textContent = t('checkUpdates');
     els.openReleaseBtn.textContent = t('openRelease');
     els.dismissUpdateBtn.textContent = t('dismissUpdate');
-    els.version.textContent = t('versionLabel', { version: (currentStatus && currentStatus.version) || '4.1.0' });
+    els.version.textContent = t('versionLabel', { version: (currentStatus && currentStatus.version) || '4.2.0' });
+    if (methodPickerItems.length && !els.methodPicker.hidden) {
+      renderMethodPicker(methodPickerItems, methodPickerFallback);
+    } else {
+      updateMethodNotice();
+    }
+    updateApprovalDelayNotice();
+    renderLastMessage();
     renderStatus(currentStatus);
     renderUpdate(lastUpdate);
   }
@@ -283,14 +459,13 @@
     return info;
   }
 
-  async function refresh(successMessage) {
+  async function refresh(successMessageKey) {
     const status = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
     lang = (status && status.lang) || 'en';
     currentStatus = status || { loggedIn: false };
     applyLang();
-    if (successMessage) {
-      els.message.classList.add('ok');
-      els.message.textContent = successMessage;
+    if (successMessageKey) {
+      showMessage(successMessageKey, 'ok');
     }
   }
 
@@ -301,9 +476,8 @@
       const result = await chrome.runtime.sendMessage({ type: 'LOGOUT' });
       finishApprovalWait();
       pendingUsername = '';
-      els.message.classList.remove('ok');
       await refresh();
-      els.message.textContent = t(result && result.revoked ? 'disconnected' : 'disconnectedUnconfirmed');
+      showMessage(result && result.revoked ? 'disconnected' : 'disconnectedUnconfirmed', 'warn');
       return true;
     } finally {
       setBusy(false);
@@ -319,8 +493,7 @@
   els.form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (busy) return;
-    els.message.classList.remove('ok');
-    els.message.textContent = '';
+    clearMessage();
     if (pendingTwoFactor || waitingApproval) {
       if (els.code.value.trim()) {
         setBusy(true);
@@ -335,13 +508,20 @@
           });
           if (result && result.ok) {
             finishApprovalWait();
-            await refresh(t('loginSuccess'));
-          } else if (result && result.error === 'wrong_session_type') {
-            finishApprovalWait();
-            els.message.textContent = t('sessionSaveFailed');
+            await refresh('loginSuccess');
           } else {
-            if (result && result.twoFactor) pendingTwoFactor = result.twoFactor;
-            els.message.textContent = t('twoFactorFailed');
+            const code = (result && (result.errorCode || result.error)) || '';
+            if (
+              code === 'wrong_session_type' ||
+              code === 'session_extract_failed' ||
+              code === 'two_factor_expired' ||
+              code === 'no_pending_approval'
+            ) {
+              finishApprovalWait();
+            } else if (result && result.twoFactor) {
+              pendingTwoFactor = result.twoFactor;
+            }
+            showError(result, 'twoFactorFailed');
           }
         } finally {
           setBusy(false);
@@ -350,9 +530,9 @@
       }
       setBusy(true);
       try {
-        await checkApprovalOnce();
-        if (!waitingApproval) return;
-        els.message.textContent = t('approvalNeeded');
+        const outcome = await checkApprovalOnce();
+        if (!waitingApproval || (outcome && outcome.done)) return;
+        if (!lastMessageState) showMessage('approvalNeeded', '');
       } finally {
         setBusy(false);
       }
@@ -369,26 +549,41 @@
       });
       els.password.value = '';
       pendingPassword = '';
-      if (result && (result.needsTwoFactor || result.needsApproval || result.needsChallenge)) {
+      if (result && result.needsChallenge && !result.needsApproval) {
+        finishApprovalWait();
+        showError(result, 'errChallengeRequired');
+        return;
+      }
+      if (result && (result.needsTwoFactor || result.needsApproval)) {
+        pollGen++;
+        stopApprovalPoll();
         pendingTwoFactor = result.twoFactor || {};
         selectedTwoStepMethod = '';
-        waitingApproval = Boolean(result.needsApproval || result.needsChallenge);
+        methodPickerItems = [];
+        methodPickerFallback = null;
+        approvalDelayVisible = false;
+        const hasContext = Boolean(pendingTwoFactor.two_step_verification_context);
+        waitingApproval = Boolean(result.needsApproval && hasContext);
         els.twoFactorWrap.hidden = false;
-        els.tryAnotherWayBtn.hidden = !Boolean(pendingTwoFactor.two_step_verification_context);
+        els.tryAnotherWayBtn.hidden = !hasContext;
         els.methodPicker.hidden = true;
         els.methodPicker.replaceChildren();
+        updateMethodNotice();
+        updateApprovalDelayNotice();
         els.approvalHint.hidden = !waitingApproval;
         els.approvalHint.textContent = t('approvalNeeded');
         els.approvedBtn.hidden = !waitingApproval;
-        els.message.textContent = waitingApproval ? t('approvalNeeded') : '';
-        if (waitingApproval) startApprovalPoll();
+        if (waitingApproval) {
+          showMessage('approvalNeeded', '');
+          startApprovalPoll();
+        }
         return;
       }
       if (result && result.ok) {
         finishApprovalWait();
-        await refresh(t('loginSuccess'));
+        await refresh('loginSuccess');
       } else {
-        els.message.textContent = t('loginFailed');
+        showError(result, 'loginFailed');
       }
     } finally {
       setBusy(false);
@@ -397,12 +592,13 @@
 
   els.approvedBtn.addEventListener('click', async () => {
     if (busy) return;
-    els.message.classList.remove('ok');
-    els.message.textContent = '';
+    clearMessage();
     setBusy(true);
     try {
-      const approved = await checkApprovalOnce();
-      if (!approved && waitingApproval) els.message.textContent = t('approvalNeeded');
+      const outcome = await checkApprovalOnce();
+      if (waitingApproval && (!outcome || !outcome.done) && !lastMessageState) {
+        showMessage('approvalNeeded', '');
+      }
     } finally {
       setBusy(false);
     }
@@ -410,17 +606,20 @@
 
   els.tryAnotherWayBtn.addEventListener('click', async () => {
     if (busy) return;
-    els.message.classList.remove('ok');
-    els.message.textContent = t('loadingMethods');
+    showMessage('loadingMethods', '');
     setBusy(true);
     try {
       const result = await chrome.runtime.sendMessage({ type: 'TWO_STEP_METHODS' });
       if (!result || !result.ok || !Array.isArray(result.methods) || !result.methods.length) {
-        els.message.textContent = t('methodLoadFailed');
+        const code = (result && (result.errorCode || result.error)) || '';
+        if (code === 'no_pending_approval' || code === 'two_factor_expired') {
+          finishApprovalWait();
+        }
+        showError(result, 'methodLoadFailed');
         return;
       }
-      els.message.textContent = '';
-      renderMethodPicker(result.methods);
+      clearMessage();
+      renderMethodPicker(result.methods, Boolean(result.fallback));
     } finally {
       setBusy(false);
     }
@@ -432,11 +631,8 @@
     try {
       const result = await chrome.runtime.sendMessage({ type: 'SAVE_BEARER', bearer: els.bearer.value });
       els.bearer.value = '';
-      if (result && result.ok) await refresh(t('loginSuccess'));
-      else {
-        els.message.classList.remove('ok');
-        els.message.textContent = t('tokenInvalid');
-      }
+      if (result && result.ok) await refresh('loginSuccess');
+      else showError(result, 'tokenInvalid');
     } finally {
       setBusy(false);
     }

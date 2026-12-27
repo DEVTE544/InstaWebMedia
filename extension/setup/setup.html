@@ -58,8 +58,10 @@
               <button id="tryAnotherWayBtn" class="ghost" type="button" hidden>Try another way</button>
             </div>
             <div id="methodPicker" class="method-picker" hidden></div>
+            <p id="methodNotice" class="method-notice" hidden></p>
           </label>
           <p id="approvalHint" class="muted" hidden></p>
+          <p id="approvalDelayNotice" class="notice-warn" hidden></p>
           <button id="loginBtn" type="submit">Connect</button>
           <button id="approvedBtn" class="secondary" type="button" hidden>I approved on my phone</button>
         </form>
@@ -70,7 +72,10 @@
         </details>
       </section>
 
-      <p id="message" class="message"></p>
+      <div id="messageWrap" class="message-wrap">
+        <p id="message" class="message"></p>
+        <p id="messageDetail" class="message-detail" hidden></p>
+      </div>
 
       <footer class="footer">
         <button id="checkUpdatesBtn" class="ghost" type="button">Check for updates</button>

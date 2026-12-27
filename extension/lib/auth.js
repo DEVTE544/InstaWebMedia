@@ -29,6 +29,384 @@
     return null;
   }
 
+  const UNCLASSIFIED_ERROR_CODES = new Set(['login_failed', 'two_factor_failed', 'method_send_failed']);
+  const TECHNICAL_TEXT_RE =
+    /(?:bk\.action|com\.bloks|client_error_message|trait:|optimistic vf|tr62rb|https?:\/\/|\((?:f4i|dkc|dqa|fom|dq8|e2f|e2a|e24)\b)/i;
+
+  function cleanBloksErrorText(raw) {
+    if (typeof raw !== 'string') return '';
+    let text = raw.replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 240) return '';
+    if (/^[{[(]/.test(text)) return '';
+    if (TECHNICAL_TEXT_RE.test(text)) return '';
+    if (/Bearer\s+IGT:2:|sessionid=|csrftoken=|ds_user_id=/i.test(text)) return '';
+    text = text
+      .replace(/\+[*•\d]{3,}/g, '[redacted]')
+      .replace(/\b\d{5,}\b/g, '[redacted]')
+      .trim();
+    return text.slice(0, 180);
+  }
+
+  function bloksParenthesizedExpression(value, start) {
+    if (typeof value !== 'string' || value[start] !== '(') return '';
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < value.length; i++) {
+      const ch = value[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '(') depth++;
+      else if (ch === ')') {
+        depth--;
+        if (depth === 0) return value.slice(start, i + 1);
+      }
+    }
+    return '';
+  }
+
+  function readJsonStringToken(value, start) {
+    if (value[start] !== '"') return null;
+    let i = start + 1;
+    let escaped = false;
+    while (i < value.length) {
+      const ch = value[i];
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') {
+        const raw = value.slice(start, i + 1);
+        return { raw, end: i + 1 };
+      }
+      i++;
+    }
+    return null;
+  }
+
+  function decodeJsonStringLiteral(literal) {
+    if (typeof literal !== 'string' || literal[0] !== '"') return '';
+    try {
+      const parsed = JSON.parse(literal);
+      return typeof parsed === 'string' ? parsed : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function bloksExpressionItems(value) {
+    if (typeof value !== 'string' || value[0] !== '(' || value[value.length - 1] !== ')') return [];
+    const items = [];
+    let i = 1;
+    while (i < value.length - 1) {
+      while (i < value.length - 1 && /\s/.test(value[i])) i++;
+      if (i >= value.length - 1) break;
+      const ch = value[i];
+      if (ch === '(') {
+        const expr = bloksParenthesizedExpression(value, i);
+        if (!expr) return [];
+        items.push(expr);
+        i += expr.length;
+      } else if (ch === '"') {
+        const tok = readJsonStringToken(value, i);
+        if (!tok) return [];
+        items.push(tok.raw);
+        i = tok.end;
+      } else {
+        const match = value.slice(i).match(/^[^()\s"]+/);
+        if (!match) return [];
+        items.push(match[0]);
+        i += match[0].length;
+      }
+    }
+    return items;
+  }
+
+  function findBloksValue(data, key, depth) {
+    const level = depth || 0;
+    if (level > 16 || data == null) return null;
+    if (Array.isArray(data)) {
+      for (const child of data) {
+        const found = findBloksValue(child, key, level + 1);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (typeof data === 'object') {
+      if (Object.prototype.hasOwnProperty.call(data, key) && data[key]) return data[key];
+      for (const child of Object.values(data)) {
+        const found = findBloksValue(child, key, level + 1);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (typeof data === 'string' && data.length < 10000 && data.includes(key)) {
+      try {
+        const parsed = JSON.parse(data);
+        return findBloksValue(parsed, key, level + 1);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function extractBloksContextValue(result, appId, contextKey) {
+    const payload = result && result.layout && result.layout.bloks_payload;
+    const action = payload && typeof payload.action === 'string' ? payload.action : '';
+    const sources = action ? [action] : [];
+    if (!sources.length) {
+      const blob = [];
+      collectStrings(payload || result || {}, blob);
+      sources.push(...blob);
+    }
+    const anchorStr = JSON.stringify(appId);
+    const appRefRe = /(?<![_a-zA-Z0-9])com\.bloks\.[_a-zA-Z0-9.]+/;
+    for (const text of sources) {
+      if (typeof text !== 'string' || !text.includes(anchorStr)) continue;
+      let searchFrom = 0;
+      while (searchFrom < text.length) {
+        const found = text.indexOf(anchorStr, searchFrom);
+        if (found < 0) break;
+        const afterAnchor = found + anchorStr.length;
+        searchFrom = afterAnchor;
+        const mapStart = text.indexOf('(f4i', afterAnchor);
+        if (mapStart < 0) continue;
+        const between = text.slice(afterAnchor, mapStart);
+        if (appRefRe.test(between)) continue;
+        let expr = bloksParenthesizedExpression(text, mapStart);
+        while (expr) {
+          const items = bloksExpressionItems(expr);
+          if (items.length !== 3 || items[0] !== 'f4i') break;
+          const keys = bloksExpressionItems(items[1]);
+          const vals = bloksExpressionItems(items[2]);
+          if (keys[0] !== 'dkc' || vals[0] !== 'dkc' || keys.length !== vals.length) break;
+          expr = '';
+          for (let i = 1; i < keys.length; i++) {
+            if (keys[i][0] !== '"') continue;
+            const name = decodeJsonStringLiteral(keys[i]);
+            if (name === contextKey) {
+              return vals[i][0] === '"' ? decodeJsonStringLiteral(vals[i]).trim() : '';
+            }
+            if (name === 'server_params') {
+              expr = vals[i];
+            }
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  function findBloksStateNodes(result, keyMatcher) {
+    const data = result && result.layout && result.layout.bloks_payload && result.layout.bloks_payload.data;
+    const out = [];
+    if (!Array.isArray(data)) return out;
+    for (const node of data) {
+      if (!node || node.type !== 'gs' || !node.data || typeof node.data.key !== 'string') continue;
+      if (keyMatcher(node.data.key)) out.push(node);
+    }
+    return out;
+  }
+
+  function isExplicitCaaFallback(result) {
+    const nodes = findBloksStateNodes(result, (key) => key === 'CAA_LOGIN_FALLBACK:fallback_triggered');
+    const stateIds = new Set();
+    for (const node of nodes) {
+      if (node.data.initial === true) return true;
+      if (node.id) stateIds.add(String(node.id));
+    }
+    if (!stateIds.size) return false;
+    const action = result && result.layout && result.layout.bloks_payload && result.layout.bloks_payload.action;
+    if (typeof action !== 'string' || !action) return false;
+    // Only inspect explicit (dqa "<fallbackStateId>" true ...) writes; ignore (f6m 6 "fallback_triggered" true).
+    let idx = 0;
+    while ((idx = action.indexOf('(dqa', idx)) !== -1) {
+      const expr = bloksParenthesizedExpression(action, idx);
+      if (expr) {
+        const items = bloksExpressionItems(expr);
+        if (items.length >= 3 && items[0] === 'dqa' && items[1][0] === '"') {
+          const targetId = decodeJsonStringLiteral(items[1]);
+          if (stateIds.has(targetId) && items[2] === 'true') return true;
+        }
+        idx += expr.length;
+      } else {
+        idx += 4;
+      }
+    }
+    return false;
+  }
+
+  function extractBloksActionError(result, stage) {
+    if (!result || typeof result !== 'object') return null;
+    const bp = result.layout && result.layout.bloks_payload;
+    const action = bp && typeof bp.action === 'string' ? bp.action : '';
+
+    // 1. Explicit approval-denied route inside action only.
+    if (action && /com\.bloks\.www\.approve_from_another_device\.xmds\.challenged_device_denied/i.test(action)) {
+      return { kind: 'approval_denied', detail: '' };
+    }
+
+    // 2. Non-empty initial error_message gs state (ignore "" and false).
+    const errorNodes = findBloksStateNodes(result, (key) => /:error_message$/i.test(key));
+    const errorStateIds = new Set();
+    for (const node of errorNodes) {
+      if (node.id) errorStateIds.add(String(node.id));
+      if (typeof node.data.initial === 'string' && node.data.initial.trim()) {
+        const cleaned = cleanBloksErrorText(node.data.initial);
+        if (cleaned) return { kind: 'action_error', detail: cleaned };
+      }
+    }
+
+    if (!action) return null;
+
+    // 3. Explicit state writes (dqa "<errorStateId>" "<msg>" ...) or (dq8 "...:error_message" "<msg>") inside action only.
+    const writeTokens = ['(dqa', '(dq8'];
+    for (const tok of writeTokens) {
+      let idx = 0;
+      while ((idx = action.indexOf(tok, idx)) !== -1) {
+        const expr = bloksParenthesizedExpression(action, idx);
+        if (expr) {
+          const items = bloksExpressionItems(expr);
+          if (items.length >= 3 && items[1][0] === '"' && items[2][0] === '"') {
+            const target = decodeJsonStringLiteral(items[1]);
+            const isTarget =
+              items[0] === 'dqa' ? errorStateIds.has(target) : items[0] === 'dq8' && /:error_message$/i.test(target);
+            if (isTarget) {
+              const cleaned = cleanBloksErrorText(decodeJsonStringLiteral(items[2]));
+              if (cleaned) return { kind: 'action_error', detail: cleaned };
+            }
+          }
+          idx += expr.length;
+        } else {
+          idx += tok.length;
+        }
+      }
+    }
+
+    // 4. Explicit Bloks dialog node (fom 13799 ... 40 "<title>" 35 "<body>") inside action only.
+    let dIdx = 0;
+    while ((dIdx = action.indexOf('(fom 13799', dIdx)) !== -1) {
+      const expr = bloksParenthesizedExpression(action, dIdx);
+      if (expr) {
+        const items = bloksExpressionItems(expr);
+        if (items[0] === 'fom' && items[1] === '13799') {
+          let title = '';
+          let body = '';
+          for (let i = 2; i < items.length - 1; i += 2) {
+            if (items[i] === '40' && items[i + 1][0] === '"') title = decodeJsonStringLiteral(items[i + 1]);
+            if (items[i] === '35' && items[i + 1][0] === '"') body = decodeJsonStringLiteral(items[i + 1]);
+          }
+          const combined = cleanBloksErrorText(body || title);
+          if (combined) return { kind: 'action_error', detail: combined, stage: stage || '' };
+        }
+        dIdx += expr.length;
+      } else {
+        dIdx += 10;
+      }
+    }
+
+    return null;
+  }
+
+  function classifyError({ res, json, text, bloksError, stage } = {}) {
+    const safeRes = res || {};
+    const safeJson = json || safeRes.json || {};
+    const rawText = typeof text === 'string' ? text : safeRes.text || '';
+    const status = Number(safeRes.status) || 0;
+    const resErr = String(safeRes.error || '').trim().toLowerCase();
+    const message = typeof safeJson.message === 'string' ? safeJson.message.trim() : '';
+    const errorType = typeof safeJson.error_type === 'string' ? safeJson.error_type.trim().toLowerCase() : '';
+    const bloksDetail = (bloksError && typeof bloksError.detail === 'string' ? bloksError.detail : '').trim();
+    const combinedLow = (message + ' ' + bloksDetail).replace(/[\u2018\u2019]/g, "'").toLowerCase();
+    const currentStage = stage || 'login';
+    const isCodeStage =
+      currentStage === 'verify_code' || currentStage === 'method_select' || currentStage === 'code_entry';
+
+    let errorCode = '';
+    let retryAfterMs = 0;
+
+    if (resErr === 'blocked_destination' || resErr === 'network_error') {
+      errorCode = 'network_error';
+    } else if (resErr === 'timeout' || status === 408) {
+      errorCode = 'timeout';
+    } else if (
+      resErr === 'rate_limited' ||
+      status === 429 ||
+      errorType === 'rate_limit_error' ||
+      /please wait a few minutes|too many requests|too many attempts|try again later|cooldown/i.test(combinedLow)
+    ) {
+      errorCode = isCodeStage ? 'two_factor_rate_limited' : 'rate_limited';
+      retryAfterMs = CONFIG.RATE_LIMIT_COOLDOWN_MS || 60000;
+    } else if (bloksError && bloksError.kind === 'approval_denied') {
+      errorCode = 'approval_denied';
+    } else if (
+      (status === 400 && message === 'challenge_required') ||
+      (status === 404 && rawText.trim() === 'Not Found') ||
+      Boolean(safeJson.challenge)
+    ) {
+      const challengeUrl = (safeJson.challenge && String(safeJson.challenge.url || '')) || '';
+      errorCode =
+        /\/suspended\//i.test(challengeUrl) ||
+        /account.{0,25}(?:suspended|disabled|banned)/i.test(combinedLow)
+          ? 'account_suspended'
+          : 'challenge_required';
+    } else if (/account.{0,25}(?:has been suspended|is suspended|has been disabled|was disabled)/i.test(combinedLow)) {
+      errorCode = 'account_suspended';
+    } else if (errorType === 'needs_upgrade') {
+      errorCode = 'needs_upgrade';
+    } else if (
+      errorType === 'bad_password' ||
+      /incorrect password|wrong password|password you entered is incorrect|bad_password/i.test(combinedLow)
+    ) {
+      errorCode = 'bad_password';
+    } else if (
+      /the username you entered|doesn't appear to belong|unable to fetch followers|user not found|account doesn't exist|no account found/i.test(
+        combinedLow
+      )
+    ) {
+      errorCode = 'user_not_found_or_ip_blocked';
+    } else if (
+      (isCodeStage || currentStage === 'approval') &&
+      /expired|no longer valid|request a new|timed out|context.{0,20}(?:invalid|expired)/i.test(combinedLow)
+    ) {
+      errorCode = 'two_factor_expired';
+    } else if (
+      currentStage === 'verify_code' &&
+      /invalid|incorrect|wrong|didn't match|doesn't match|doesn't work|does not work|check it's correct|check that it's correct|check the (?:security )?code|try entering/i.test(
+        combinedLow
+      )
+    ) {
+      errorCode = 'two_factor_invalid_code';
+    } else if (currentStage === 'method_select' || currentStage === 'code_entry') {
+      errorCode = 'method_send_failed';
+    } else if (currentStage === 'keys') {
+      errorCode = 'missing_password_key';
+    } else if (currentStage === 'method_picker') {
+      errorCode = 'method_picker_failed';
+    } else if (currentStage === 'verify_code') {
+      errorCode = 'two_factor_failed';
+    } else {
+      errorCode = 'login_failed';
+    }
+
+    const rawDetail = bloksDetail || cleanBloksErrorText(message) || '';
+    const detail = UNCLASSIFIED_ERROR_CODES.has(errorCode) ? rawDetail : '';
+
+    return {
+      ok: false,
+      error: errorCode,
+      errorCode,
+      detail,
+      status,
+      stage: currentStage,
+      retryAfterMs,
+    };
+  }
+
   async function fetchPasswordKeys(state) {
     const res = await Api.request('/api/v1/launcher/sync/', {
       method: 'POST',
@@ -38,7 +416,8 @@
     const keyId = res.headers && res.headers.get('ig-set-password-encryption-key-id');
     const pub = res.headers && res.headers.get('ig-set-password-encryption-pub-key');
     if (!keyId || !pub) {
-      return { ok: false, error: 'missing_password_key', status: res.status, json: res.json };
+      const classified = classifyError({ res, json: res.json, text: res.text, stage: 'keys' });
+      return Object.assign({}, classified, { json: res.json });
     }
     return { ok: true, keyId, pub, state: res.state };
   }
@@ -65,42 +444,58 @@
   }
 
   function finishLoginResponse(res, state) {
-    const json = res.json || {};
+    const json = (res && res.json) || {};
     if (json.two_factor_required || json.two_factor_info) {
       return {
         ok: false,
         needsTwoFactor: true,
+        needsApproval: false,
         twoFactor: json.two_factor_info || {},
         error: 'two_factor_required',
+        errorCode: 'two_factor_required',
         json,
       };
     }
-    if (json.challenge || json.message === 'challenge_required') {
-      return { ok: false, needsChallenge: true, error: 'challenge_required', json };
+    if (
+      json.challenge ||
+      json.message === 'challenge_required' ||
+      (res && res.status === 404 && String(res.text || '').trim() === 'Not Found')
+    ) {
+      const classified = classifyError({ res, json, text: res && res.text, stage: 'legacy_login' });
+      return {
+        ok: false,
+        needsChallenge: true,
+        needsApproval: false,
+        error: classified.errorCode,
+        errorCode: classified.errorCode,
+        status: classified.status,
+        json,
+      };
     }
     const logged = json.logged_in_user || {};
-    const headerAuth = res.state && res.state.auth;
-    const extracted = headerAuth && headerAuth.bearer ? Session.parseBearerMeta(headerAuth.bearer) : extractSessionFromText(res.text || '');
+    const headerAuth = res && res.state && res.state.auth;
+    const extracted =
+      headerAuth && headerAuth.bearer
+        ? Session.parseBearerMeta(headerAuth.bearer)
+        : extractSessionFromText((res && res.text) || '');
     const dsUserId = (headerAuth && headerAuth.dsUserId) || (extracted && extracted.dsUserId) || (logged.pk && String(logged.pk));
     const sessionid = (extracted && extracted.sessionid) || '';
     if (dsUserId && (headerAuth || sessionid)) {
       const bearer = (headerAuth && headerAuth.bearer) || Session.buildBearer(dsUserId, sessionid);
       const meta = Session.parseBearerMeta(bearer);
+      const accepted = Session.isAcceptedSession(meta);
       return {
-        ok: Session.isAcceptedSession(meta),
+        ok: accepted,
         bearer,
         dsUserId: meta.dsUserId,
         sessionClientType: meta.sessionClientType,
-        error: Session.isAcceptedSession(meta) ? '' : 'wrong_session_type',
+        error: accepted ? '' : 'wrong_session_type',
+        errorCode: accepted ? '' : 'wrong_session_type',
         json,
       };
     }
-    return {
-      ok: false,
-      error: json.message || json.error_type || res.error || 'login_failed',
-      status: res.status,
-      json,
-    };
+    const classified = classifyError({ res, json, text: res && res.text, stage: 'legacy_login' });
+    return Object.assign({}, classified, { json });
   }
 
   async function caaPrepare(username, state) {
@@ -183,12 +578,14 @@
   }
 
   function extractTwoStepContext(result) {
-    const text = bloksActionText(result);
-    const idx = text.indexOf('two_step_verification_context');
-    if (idx < 0) return '';
-    const window = text.slice(idx, idx + 2500);
-    const values = window.match(/\(dkc\s+"([A-Za-z0-9_+\/=-]{40,})"/);
-    return values ? values[1] : '';
+    if (!result || typeof result !== 'object') return '';
+    const direct = findBloksValue(result, 'two_step_verification_context', 0);
+    if (typeof direct === 'string' && direct.trim()) return direct.trim();
+    return extractBloksContextValue(
+      result,
+      'com.bloks.www.two_step_verification.entrypoint',
+      'two_step_verification_context'
+    );
   }
 
   function isTwoFactorRedirect(result) {
@@ -488,17 +885,27 @@
     const state = await Session.loadSessionState();
     const runtime = await Session.loadRuntime();
     const context = runtime.twoStepContext || '';
-    if (!context) return { ok: false, error: 'no_pending_approval', methods: [] };
-    const res = await openTwoStepMethodPicker(state, context);
-    if (!res || !res.ok) {
+    if (!context) {
       return {
         ok: false,
-        error: (res && res.error) || 'method_picker_failed',
-        status: (res && res.status) || 0,
+        error: 'no_pending_approval',
+        errorCode: 'no_pending_approval',
+        detail: '',
         methods: [],
       };
     }
+    const res = await openTwoStepMethodPicker(state, context);
+    if (!res || !res.ok) {
+      const bloksError = res && res.json ? extractBloksActionError(res.json, 'method_picker') : null;
+      const classified = classifyError({ res, bloksError, stage: 'method_picker' });
+      return Object.assign({}, classified, { methods: [] });
+    }
+    const pickerError = extractBloksActionError(res.json, 'method_picker');
     const extracted = extractTwoStepMethods(res.json || res.text || '');
+    if (pickerError && extracted.fallback) {
+      const classified = classifyError({ res, bloksError: pickerError, stage: 'method_picker' });
+      return Object.assign({}, classified, { methods: [] });
+    }
     return {
       ok: true,
       methods: extracted.methods,
@@ -509,21 +916,61 @@
 
   async function selectTwoStepMethod(rawMethod) {
     const method = normalizeTwoStepMethod(rawMethod);
-    if (!method) return { ok: false, error: 'unsupported_method' };
+    if (!method) {
+      return {
+        ok: false,
+        error: 'method_send_failed',
+        errorCode: 'method_send_failed',
+        detail: '',
+      };
+    }
     const state = await Session.loadSessionState();
     const runtime = await Session.loadRuntime();
     const context = runtime.twoStepContext || '';
-    if (!context) return { ok: false, error: 'no_pending_approval' };
-    const res = await selectTwoStepMethodRequest(state, context, method);
-    if (!res || !res.ok) {
+    if (!context) {
       return {
         ok: false,
-        error: (res && res.error) || 'method_select_failed',
-        status: (res && res.status) || 0,
+        error: 'no_pending_approval',
+        errorCode: 'no_pending_approval',
+        detail: '',
       };
     }
+    const res = await selectTwoStepMethodRequest(state, context, method);
+    if (!res || !res.ok) {
+      const bloksError = res && res.json ? extractBloksActionError(res.json, 'method_select') : null;
+      const classified = classifyError({ res, bloksError, stage: 'method_select' });
+      return Object.assign({}, classified, { method });
+    }
+    const navError = extractBloksActionError(res.json, 'method_select');
+    if (navError) {
+      const classified = classifyError({ res, bloksError: navError, stage: 'method_select' });
+      return Object.assign({}, classified, { method });
+    }
+    // WhatsApp completes via navigation.async without opening a separate code entry screen.
     if (method === 'backup_codes' || method === 'totp' || method === 'sms') {
-      await openTwoStepCodeEntry(state, context, method, res.json || res.text || '').catch(() => {});
+      let entryRes = null;
+      try {
+        entryRes = await openTwoStepCodeEntry(state, context, method, res.json || res.text || '');
+      } catch {
+        return {
+          ok: false,
+          error: 'method_send_failed',
+          errorCode: 'method_send_failed',
+          detail: '',
+          method,
+        };
+      }
+      if (!entryRes || !entryRes.ok) {
+        const entryBloksError =
+          entryRes && entryRes.json ? extractBloksActionError(entryRes.json, 'code_entry') : null;
+        const classified = classifyError({ res: entryRes, bloksError: entryBloksError, stage: 'code_entry' });
+        return Object.assign({}, classified, { method });
+      }
+      const entryActionError = extractBloksActionError(entryRes.json, 'code_entry');
+      if (entryActionError) {
+        const classified = classifyError({ res: entryRes, bloksError: entryActionError, stage: 'code_entry' });
+        return Object.assign({}, classified, { method });
+      }
     }
     const latest = await Session.loadRuntime();
     latest.twoStepChallenge = method;
@@ -632,10 +1079,14 @@
   }
 
   function isApprovalDenied(result) {
-    return /challenged_device_denied|approve_from_another_device[^\n]{0,80}denied/i.test(bloksActionText(result));
+    const action = result && result.layout && result.layout.bloks_payload && result.layout.bloks_payload.action;
+    if (typeof action !== 'string') return false;
+    return /com\.bloks\.www\.approve_from_another_device\.xmds\.challenged_device_denied/i.test(action);
   }
 
   function hasLoginSuccessPayload(result) {
+    const action = result && result.layout && result.layout.bloks_payload && result.layout.bloks_payload.action;
+    if (typeof action === 'string' && /login_response|IG-Set-Authorization/i.test(action)) return true;
     return /login_response|login_success|IG-Set-Authorization/i.test(bloksActionText(result));
   }
 
@@ -809,19 +1260,24 @@
     const aac = (caa && caa.aac) || (keys.state.device && keys.state.device.caa_aac) || '';
     if (caa && aac) {
       const sent = await caaSendLogin(username, password, encPassword, keys.state, aac, caa.waterfall);
-      const extracted = extractBloksLogin(sent.json) || (sent.state && sent.state.auth
-        ? Object.assign({ bearer: sent.state.auth.bearer }, Session.parseBearerMeta(sent.state.auth.bearer))
-        : null);
+      const extracted =
+        extractBloksLogin(sent.json) ||
+        (sent.state && sent.state.auth
+          ? Object.assign({ bearer: sent.state.auth.bearer }, Session.parseBearerMeta(sent.state.auth.bearer))
+          : null);
       const finished = finishExtractedLogin(extracted, sent.json || sent);
       if (finished && finished.ok) {
         await persistLogin(username, finished);
         return Object.assign({ caaAttempted: true, caaStatus: sent.status }, finished);
       }
       if (finished && finished.error === 'wrong_session_type') {
-        return Object.assign({ caaAttempted: true, caaStatus: sent.status }, finished);
+        return Object.assign(
+          { errorCode: 'wrong_session_type', caaAttempted: true, caaStatus: sent.status },
+          finished
+        );
       }
-      if (isTwoFactorRedirect(sent.json || sent)) {
-        const context = extractTwoStepContext(sent.json || sent);
+      const context = extractTwoStepContext(sent.json || sent);
+      if (context || isTwoFactorRedirect(sent.json || sent)) {
         if (context) {
           const runtime = await Session.loadRuntime();
           runtime.twoStepContext = context;
@@ -836,32 +1292,63 @@
         return {
           ok: false,
           needsTwoFactor: true,
-          needsApproval: true,
+          needsApproval: Boolean(context),
           twoFactor: { two_step_verification_context: context || '' },
           error: 'two_factor_required',
+          errorCode: 'two_factor_required',
           status: sent.status,
           caaAttempted: true,
           caaSendStatus: sent.status,
         };
       }
+      // Stop immediately on transport errors, HTTP failures, or explicit Bloks errors — never double-hit legacy login.
+      const bloksError = extractBloksActionError(sent.json, 'login');
+      const explicitFallback = isExplicitCaaFallback(sent.json);
+      if (!sent.ok || sent.error || bloksError || !explicitFallback) {
+        const classified = classifyError({
+          res: sent,
+          json: sent.json,
+          text: sent.text,
+          bloksError,
+          stage: 'login',
+        });
+        return Object.assign({}, classified, {
+          caaAttempted: true,
+          caaStatus: caa && caa.res && caa.res.status,
+          caaSendStatus: sent.status || 0,
+          caaAac: true,
+          caaFallback: explicitFallback,
+        });
+      }
     }
     const legacy = await loginLegacy(username, password, encPassword, keys.state);
     if (legacy.ok) await persistLogin(username, legacy);
     if (legacy.needsTwoFactor || legacy.needsChallenge) {
-      return Object.assign({ needsApproval: Boolean(legacy.needsChallenge) }, legacy);
+      return Object.assign({ needsApproval: false }, legacy);
     }
-    return Object.assign({
-      caaAttempted: Boolean(caa),
-      caaStatus: caa && caa.res && caa.res.status,
-      caaAac: Boolean(caa && caa.aac),
-    }, legacy);
+    return Object.assign(
+      {
+        caaAttempted: Boolean(caa),
+        caaStatus: caa && caa.res && caa.res.status,
+        caaAac: Boolean(caa && caa.aac),
+      },
+      legacy
+    );
   }
 
   async function checkApproval(username) {
     const state = await Session.loadSessionState();
     const runtime = await Session.loadRuntime();
     const context = runtime.twoStepContext || '';
-    if (!context) return { ok: false, needsApproval: true, error: 'no_pending_approval' };
+    if (!context) {
+      return {
+        ok: false,
+        needsApproval: false,
+        error: 'no_pending_approval',
+        errorCode: 'no_pending_approval',
+        detail: '',
+      };
+    }
     const polled = await pollHasBeenAllowed(state, context);
     const extracted =
       extractBloksLogin(polled.json || polled.text) ||
@@ -882,7 +1369,7 @@
       latest.twoStepContext = '';
       latest.twoStepChallenge = '';
       await Session.saveRuntime(latest);
-      return finished;
+      return Object.assign({ errorCode: 'wrong_session_type' }, finished);
     }
     if (hasLoginSuccessPayload(polled.json || polled)) {
       const latest = await Session.loadRuntime();
@@ -892,6 +1379,8 @@
       return {
         ok: false,
         error: 'session_extract_failed',
+        errorCode: 'session_extract_failed',
+        detail: '',
         status: polled.status || 0,
       };
     }
@@ -903,14 +1392,46 @@
       return {
         ok: false,
         error: 'approval_denied',
+        errorCode: 'approval_denied',
+        detail: '',
         status: polled.status || 0,
       };
+    }
+    if (!polled || !polled.ok || polled.error) {
+      const classified = classifyError({ res: polled, stage: 'approval' });
+      const retryable =
+        classified.errorCode === 'rate_limited' ||
+        classified.errorCode === 'timeout' ||
+        classified.errorCode === 'network_error';
+      return Object.assign({}, classified, {
+        needsApproval: true,
+        needsTwoFactor: true,
+        retryable,
+      });
+    }
+    const bloksError = extractBloksActionError(polled.json, 'approval');
+    if (bloksError) {
+      const classified = classifyError({ res: polled, bloksError, stage: 'approval' });
+      if (classified.errorCode === 'two_factor_expired' || classified.errorCode === 'approval_denied') {
+        const latest = await Session.loadRuntime();
+        latest.twoStepContext = '';
+        latest.twoStepChallenge = '';
+        await Session.saveRuntime(latest);
+        return Object.assign({}, classified, { needsApproval: false, needsTwoFactor: false });
+      }
+      return Object.assign({}, classified, {
+        needsApproval: true,
+        needsTwoFactor: true,
+        retryable: false,
+      });
     }
     return {
       ok: false,
       needsApproval: true,
       needsTwoFactor: true,
       error: 'approval_pending',
+      errorCode: 'approval_pending',
+      detail: '',
       status: polled.status || 0,
     };
   }
@@ -926,9 +1447,11 @@
         normalizeTwoStepMethod(runtime.twoStepChallenge || '') ||
         (/^\d{8}$/.test(normalizedCode) ? 'backup_codes' : 'totp');
       const verified = await verifyTwoStepCode(state, context, normalizedCode, selected);
-      const extracted = extractBloksLogin(verified.json || verified.text) || (verified.state && verified.state.auth
-        ? Object.assign({ bearer: verified.state.auth.bearer }, Session.parseBearerMeta(verified.state.auth.bearer))
-        : null);
+      const extracted =
+        extractBloksLogin(verified.json || verified.text) ||
+        (verified.state && verified.state.auth
+          ? Object.assign({ bearer: verified.state.auth.bearer }, Session.parseBearerMeta(verified.state.auth.bearer))
+          : null);
       const finished = finishExtractedLogin(extracted, verified.json || verified);
       if (finished && finished.ok) {
         await persistLogin(username, finished);
@@ -942,24 +1465,56 @@
         return {
           ok: false,
           error: 'wrong_session_type',
+          errorCode: 'wrong_session_type',
+          detail: '',
           needsTwoFactor: false,
           needsApproval: false,
           sessionClientType: finished.sessionClientType || null,
           status: verified.status || 0,
         };
       }
+      if (hasLoginSuccessPayload(verified.json || verified)) {
+        const latest = await Session.loadRuntime();
+        latest.twoStepContext = '';
+        latest.twoStepChallenge = '';
+        await Session.saveRuntime(latest);
+        return {
+          ok: false,
+          error: 'session_extract_failed',
+          errorCode: 'session_extract_failed',
+          detail: '',
+          needsTwoFactor: false,
+          needsApproval: false,
+          status: verified.status || 0,
+        };
+      }
+      const bloksError = extractBloksActionError(verified.json, 'verify_code');
+      const classified = classifyError({
+        res: verified,
+        json: verified.json,
+        text: verified.text,
+        bloksError,
+        stage: 'verify_code',
+      });
+      const expired = classified.errorCode === 'two_factor_expired';
+      if (expired) {
+        const latest = await Session.loadRuntime();
+        latest.twoStepContext = '';
+        latest.twoStepChallenge = '';
+        await Session.saveRuntime(latest);
+      }
       // Stay in the Bloks flow — never fall through to legacy accounts/two_factor_login without two_factor_identifier.
-      return {
-        ok: false,
-        error: (finished && finished.error) || 'two_factor_failed',
-        needsTwoFactor: true,
+      return Object.assign({}, classified, {
+        needsTwoFactor: !expired,
+        needsApproval: false,
         sessionClientType: (finished && finished.sessionClientType) || null,
-        status: (verified && verified.status) || 0,
-        twoFactor: {
-          two_step_verification_context: context,
-          selected_method: selected,
-        },
-      };
+        twoFactor: expired
+          ? null
+          : {
+              two_step_verification_context: context,
+              selected_method: selected,
+            },
+      });
     }
     if (!verificationCode) {
       return checkApproval(username);
@@ -1094,7 +1649,12 @@
     caaPrepare,
     caaSendLogin,
     extractTwoStepContext,
+    extractTwoStepMethods,
     extractBloksLogin,
+    extractBloksActionError,
+    isExplicitCaaFallback,
+    cleanBloksErrorText,
+    classifyError,
     checkApproval,
     getTwoStepMethods,
     selectTwoStepMethod,

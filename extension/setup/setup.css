@@ -84,10 +84,47 @@ label span { color: var(--muted); font-size: 13px; }
   border-color: var(--accent);
   color: var(--text);
 }
+.method-notice:not([hidden]) {
+  display: block;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.method-notice.fallback:not([hidden]) {
+  color: var(--warn, #e3b341);
+  border-color: var(--warn, #e3b341);
+}
+.notice-warn:not([hidden]) {
+  display: block;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warn, #e3b341);
+  background: var(--surface);
+  border: 1px solid var(--warn, #e3b341);
+  border-radius: var(--radius);
+}
 details { margin-top: 16px; }
 details input { margin-top: 10px; }
-.message { min-height: 1.2em; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+.message-wrap { margin: 12px 0 0; }
+.message { min-height: 1.2em; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .message.ok { color: var(--ok); }
+.message.warn { color: var(--warn, #e3b341); }
+.message.error { color: var(--danger, #f85149); }
+.message-detail:not([hidden]) {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .footer {
   display: grid;
   gap: 8px;

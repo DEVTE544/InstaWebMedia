@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "InstaWebMedia",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "content_security_policy": {
     "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://i.instagram.com https://b.i.instagram.com https://api.github.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"
   },

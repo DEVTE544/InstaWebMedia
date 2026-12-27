@@ -80,10 +80,12 @@ async function handleMessage(message) {
     return sanitizeAuthResult(result);
   }
   if (type === 'TWO_STEP_METHODS') {
-    return IGCMAuth.getTwoStepMethods();
+    const result = await IGCMAuth.getTwoStepMethods();
+    return sanitizeMethodsResult(result);
   }
   if (type === 'TWO_STEP_SELECT_METHOD') {
-    return IGCMAuth.selectTwoStepMethod(String(message.method || '').trim());
+    const result = await IGCMAuth.selectTwoStepMethod(String(message.method || '').trim());
+    return sanitizeMethodSelectResult(result);
   }
   if (type === 'LOGIN_2FA') {
     const result = await IGCMAuth.loginTwoFactor(
@@ -139,11 +141,54 @@ async function handleMessage(message) {
   return { ok: false, error: 'unknown_message' };
 }
 
-function sanitizeAuthResult(result) {
-  if (!result) return { ok: false, error: 'login_failed' };
+function sanitizeMethodsResult(result) {
+  if (!result) {
+    return { ok: false, error: 'method_picker_failed', errorCode: 'method_picker_failed', detail: '', methods: [] };
+  }
+  const errorCode = result.errorCode || result.error || '';
   return {
     ok: Boolean(result.ok),
-    error: result.error || '',
+    error: errorCode,
+    errorCode,
+    detail: typeof result.detail === 'string' ? result.detail.slice(0, 180) : '',
+    retryAfterMs: Number(result.retryAfterMs) || 0,
+    status: result.status || 0,
+    fallback: Boolean(result.fallback),
+    methods: Array.isArray(result.methods)
+      ? result.methods.map((m) => ({
+          id: String((m && m.id) || ''),
+          hint: String((m && m.hint) || '').slice(0, 40),
+        }))
+      : [],
+  };
+}
+
+function sanitizeMethodSelectResult(result) {
+  if (!result) {
+    return { ok: false, error: 'method_send_failed', errorCode: 'method_send_failed', detail: '' };
+  }
+  const errorCode = result.errorCode || result.error || '';
+  return {
+    ok: Boolean(result.ok),
+    error: errorCode,
+    errorCode,
+    detail: typeof result.detail === 'string' ? result.detail.slice(0, 180) : '',
+    retryAfterMs: Number(result.retryAfterMs) || 0,
+    status: result.status || 0,
+    method: result.method ? String(result.method) : '',
+  };
+}
+
+function sanitizeAuthResult(result) {
+  if (!result) return { ok: false, error: 'login_failed', errorCode: 'login_failed', detail: '' };
+  const errorCode = result.errorCode || result.error || '';
+  return {
+    ok: Boolean(result.ok),
+    error: errorCode,
+    errorCode,
+    detail: typeof result.detail === 'string' ? result.detail.slice(0, 180) : '',
+    retryable: Boolean(result.retryable),
+    retryAfterMs: Number(result.retryAfterMs) || 0,
     needsTwoFactor: Boolean(result.needsTwoFactor),
     needsChallenge: Boolean(result.needsChallenge),
     needsApproval: Boolean(result.needsApproval),
