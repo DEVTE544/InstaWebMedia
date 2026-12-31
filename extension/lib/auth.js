@@ -484,11 +484,16 @@
       const bearer = (headerAuth && headerAuth.bearer) || Session.buildBearer(dsUserId, sessionid);
       const meta = Session.parseBearerMeta(bearer);
       const accepted = Session.isAcceptedSession(meta);
+      const rawPic = typeof logged.profile_pic_url === 'string' ? logged.profile_pic_url.trim() : '';
+      const picValidator = root.IGCMMedia && root.IGCMMedia.isValidProfilePicUrl;
+      const profilePicUrl =
+        rawPic && (typeof picValidator !== 'function' || picValidator(rawPic)) ? rawPic : '';
       return {
         ok: accepted,
         bearer,
         dsUserId: meta.dsUserId,
         sessionClientType: meta.sessionClientType,
+        profilePicUrl,
         error: accepted ? '' : 'wrong_session_type',
         errorCode: accepted ? '' : 'wrong_session_type',
         json,
@@ -565,7 +570,7 @@
     const aac = extractAac(res.json);
     if (aac) {
       state.device.caa_aac = aac;
-      await Session.saveSessionState(state);
+      await Session.saveAccountState(state);
     }
     return { res, aac, aacFound: Boolean(aac), waterfall };
   }
@@ -882,9 +887,9 @@
   }
 
   async function getTwoStepMethods() {
-    const state = await Session.loadSessionState();
+    const state = await Session.getOrCreatePendingState();
     const runtime = await Session.loadRuntime();
-    const context = runtime.twoStepContext || '';
+    const context = (runtime.pending && runtime.pending.twoStepContext) || '';
     if (!context) {
       return {
         ok: false,
@@ -924,9 +929,9 @@
         detail: '',
       };
     }
-    const state = await Session.loadSessionState();
+    const state = await Session.getOrCreatePendingState();
     const runtime = await Session.loadRuntime();
-    const context = runtime.twoStepContext || '';
+    const context = (runtime.pending && runtime.pending.twoStepContext) || '';
     if (!context) {
       return {
         ok: false,
@@ -972,9 +977,10 @@
         return Object.assign({}, classified, { method });
       }
     }
-    const latest = await Session.loadRuntime();
-    latest.twoStepChallenge = method;
-    await Session.saveRuntime(latest);
+    await Session.updateRuntime((latest) => {
+      if (!latest.pending) latest.pending = Session.createPendingRuntime();
+      latest.pending.twoStepChallenge = method;
+    });
     return {
       ok: true,
       method,
@@ -1222,32 +1228,90 @@
     });
   }
 
-  async function persistLogin(username, finished) {
-    const next = await Session.loadSessionState();
-    next.username = username;
-    next.auth = {
-      bearer: finished.bearer,
-      dsUserId: finished.dsUserId,
-      sessionClientType: finished.sessionClientType,
-      rur: finished.rur || (next.auth && next.auth.rur) || '',
-      wwwClaim: finished.wwwClaim || (next.auth && next.auth.wwwClaim) || '',
-    };
-    await Session.saveSessionState(next);
-    const runtime = await Session.loadRuntime();
-    runtime.blockedReason = '';
-    runtime.consecutiveFailures = 0;
-    runtime.twoStepContext = '';
-    runtime.twoStepChallenge = '';
-    await Session.saveRuntime(runtime);
+  async function clearPendingTwoStep() {
+    await Session.updateRuntime((latest) => {
+      if (!latest.pending) latest.pending = Session.createPendingRuntime();
+      latest.pending.twoStepContext = '';
+      latest.pending.twoStepChallenge = '';
+    });
   }
 
-  async function login(username, password) {
-    const initialRuntime = await Session.loadRuntime();
-    if (initialRuntime.twoStepChallenge) {
-      initialRuntime.twoStepChallenge = '';
-      await Session.saveRuntime(initialRuntime);
+  const AVATAR_REFRESH_COOLDOWN_MS = 10 * 60 * 1000;
+  const AVATAR_FORCED_COOLDOWN_MS = 60 * 1000;
+  const avatarFetchAttempts = new Map();
+
+  async function fetchAccountProfile(accountId, opts) {
+    const cleanId = typeof accountId === 'string' ? accountId.trim() : '';
+    if (!cleanId) return { ok: false, error: 'account_not_found' };
+    const options = opts && typeof opts === 'object' ? opts : {};
+    const now = Date.now();
+    const lastAttempt = avatarFetchAttempts.get(cleanId) || 0;
+    const cooldown = options.force ? AVATAR_FORCED_COOLDOWN_MS : AVATAR_REFRESH_COOLDOWN_MS;
+    if (lastAttempt && now - lastAttempt < cooldown) {
+      return { ok: false, error: 'cooldown', skipped: true };
     }
-    const state = await Session.loadSessionState();
+    const state = await Session.getAccountState(cleanId);
+    if (!state || !state.auth || !state.auth.bearer || !state.auth.dsUserId) {
+      return { ok: false, error: 'account_not_found' };
+    }
+    if (state.health && state.health.blockedReason === 'token_expired') {
+      return { ok: false, error: 'token_expired' };
+    }
+    avatarFetchAttempts.set(cleanId, now);
+    try {
+      const path =
+        '/api/v1/users/' +
+        encodeURIComponent(String(state.auth.dsUserId)) +
+        '/info/?entry_point=self_profile&from_module=self_profile';
+      const res = await Api.request(path, { method: 'GET', accountId: cleanId });
+      if (!res || !res.ok || !res.json || typeof res.json.user !== 'object' || !res.json.user) {
+        return { ok: false, error: (res && res.error) || 'profile_fetch_failed' };
+      }
+      const user = res.json.user;
+      const rawPic = typeof user.profile_pic_url === 'string' ? user.profile_pic_url.trim() : '';
+      const picValidator = root.IGCMMedia && root.IGCMMedia.isValidProfilePicUrl;
+      const profilePicUrl =
+        rawPic && (typeof picValidator !== 'function' || picValidator(rawPic)) ? rawPic : '';
+      if (profilePicUrl && typeof Session.setAccountProfilePic === 'function') {
+        await Session.setAccountProfilePic(cleanId, profilePicUrl);
+      }
+      const returnedUser = typeof user.username === 'string' ? user.username.trim() : '';
+      if (returnedUser && !state.username && typeof Session.backfillAccountUsername === 'function') {
+        await Session.backfillAccountUsername(cleanId, returnedUser);
+      }
+      return { ok: true, profilePicUrl, username: returnedUser || state.username || '' };
+    } catch {
+      return { ok: false, error: 'profile_fetch_failed' };
+    }
+  }
+
+  async function persistLogin(username, finished) {
+    const runtime = await Session.loadRuntime();
+    const pendingState = await Session.getOrCreatePendingState();
+    const targetAccountId = (runtime.pending && runtime.pending.targetAccountId) || '';
+    const apiProfileId =
+      (pendingState && typeof pendingState.apiProfileId === 'string' && pendingState.apiProfileId.trim()) || 'default';
+    const saved = await Session.promotePendingToAccount(username, finished, targetAccountId, {
+      authSource: 'credentials',
+      apiProfileId,
+    });
+    if (!saved || !saved.ok) {
+      return saved || { ok: false, error: 'session_save_failed', errorCode: 'session_save_failed' };
+    }
+    await clearPendingTwoStep();
+    fetchAccountProfile(saved.id, { force: true }).catch(() => {});
+    return saved;
+  }
+
+  async function login(username, password, apiProfileId) {
+    await Session.updateRuntime((initialRuntime) => {
+      if (!initialRuntime.pending) initialRuntime.pending = Session.createPendingRuntime();
+      initialRuntime.pending.twoStepChallenge = '';
+    });
+    if (typeof Session.setPendingProfile === 'function') {
+      await Session.setPendingProfile(apiProfileId || 'default');
+    }
+    const state = await Session.getOrCreatePendingState();
     const keys = await fetchPasswordKeys(state);
     if (!keys.ok) return keys;
     const encPassword = await root.IGCMPassword.encryptPassword(password, keys.keyId, keys.pub);
@@ -1267,8 +1331,14 @@
           : null);
       const finished = finishExtractedLogin(extracted, sent.json || sent);
       if (finished && finished.ok) {
-        await persistLogin(username, finished);
-        return Object.assign({ caaAttempted: true, caaStatus: sent.status }, finished);
+        const saved = await persistLogin(username, finished);
+        if (!saved || !saved.ok) {
+          return Object.assign(
+            { ok: false, error: (saved && saved.error) || 'session_save_failed', errorCode: (saved && saved.error) || 'session_save_failed' },
+            { caaAttempted: true, caaStatus: sent.status }
+          );
+        }
+        return Object.assign({ caaAttempted: true, caaStatus: sent.status, accountId: saved.id, isUpdate: Boolean(saved.isUpdate) }, finished);
       }
       if (finished && finished.error === 'wrong_session_type') {
         return Object.assign(
@@ -1279,10 +1349,11 @@
       const context = extractTwoStepContext(sent.json || sent);
       if (context || isTwoFactorRedirect(sent.json || sent)) {
         if (context) {
-          const runtime = await Session.loadRuntime();
-          runtime.twoStepContext = context;
-          runtime.twoStepChallenge = '';
-          await Session.saveRuntime(runtime);
+          await Session.updateRuntime((runtime) => {
+            if (!runtime.pending) runtime.pending = Session.createPendingRuntime();
+            runtime.pending.twoStepContext = context;
+            runtime.pending.twoStepChallenge = '';
+          });
           try {
             await openTwoStepEntrypoint(keys.state, context);
           } catch {
@@ -1322,7 +1393,13 @@
       }
     }
     const legacy = await loginLegacy(username, password, encPassword, keys.state);
-    if (legacy.ok) await persistLogin(username, legacy);
+    if (legacy.ok) {
+      const saved = await persistLogin(username, legacy);
+      if (!saved || !saved.ok) {
+        return { ok: false, error: (saved && saved.error) || 'session_save_failed', errorCode: (saved && saved.error) || 'session_save_failed' };
+      }
+      return Object.assign({ accountId: saved.id, isUpdate: Boolean(saved.isUpdate) }, legacy);
+    }
     if (legacy.needsTwoFactor || legacy.needsChallenge) {
       return Object.assign({ needsApproval: false }, legacy);
     }
@@ -1337,9 +1414,9 @@
   }
 
   async function checkApproval(username) {
-    const state = await Session.loadSessionState();
+    const state = await Session.getOrCreatePendingState();
     const runtime = await Session.loadRuntime();
-    const context = runtime.twoStepContext || '';
+    const context = (runtime.pending && runtime.pending.twoStepContext) || '';
     if (!context) {
       return {
         ok: false,
@@ -1357,25 +1434,19 @@
         : null);
     const finished = finishExtractedLogin(extracted, polled.json || polled);
     if (finished && finished.ok) {
-      await persistLogin(username, finished);
-      const latest = await Session.loadRuntime();
-      latest.twoStepContext = '';
-      latest.twoStepChallenge = '';
-      await Session.saveRuntime(latest);
-      return finished;
+      const saved = await persistLogin(username, finished);
+      await clearPendingTwoStep();
+      if (!saved || !saved.ok) {
+        return { ok: false, error: (saved && saved.error) || 'session_save_failed', errorCode: (saved && saved.error) || 'session_save_failed' };
+      }
+      return Object.assign({ accountId: saved.id, isUpdate: Boolean(saved.isUpdate) }, finished);
     }
     if (finished && finished.error === 'wrong_session_type') {
-      const latest = await Session.loadRuntime();
-      latest.twoStepContext = '';
-      latest.twoStepChallenge = '';
-      await Session.saveRuntime(latest);
+      await clearPendingTwoStep();
       return Object.assign({ errorCode: 'wrong_session_type' }, finished);
     }
     if (hasLoginSuccessPayload(polled.json || polled)) {
-      const latest = await Session.loadRuntime();
-      latest.twoStepContext = '';
-      latest.twoStepChallenge = '';
-      await Session.saveRuntime(latest);
+      await clearPendingTwoStep();
       return {
         ok: false,
         error: 'session_extract_failed',
@@ -1385,10 +1456,7 @@
       };
     }
     if (isApprovalDenied(polled.json || polled)) {
-      const latest = await Session.loadRuntime();
-      latest.twoStepContext = '';
-      latest.twoStepChallenge = '';
-      await Session.saveRuntime(latest);
+      await clearPendingTwoStep();
       return {
         ok: false,
         error: 'approval_denied',
@@ -1413,10 +1481,7 @@
     if (bloksError) {
       const classified = classifyError({ res: polled, bloksError, stage: 'approval' });
       if (classified.errorCode === 'two_factor_expired' || classified.errorCode === 'approval_denied') {
-        const latest = await Session.loadRuntime();
-        latest.twoStepContext = '';
-        latest.twoStepChallenge = '';
-        await Session.saveRuntime(latest);
+        await clearPendingTwoStep();
         return Object.assign({}, classified, { needsApproval: false, needsTwoFactor: false });
       }
       return Object.assign({}, classified, {
@@ -1437,14 +1502,15 @@
   }
 
   async function loginTwoFactor(username, verificationCode, twoFactor) {
-    const state = await Session.loadSessionState();
+    const state = await Session.getOrCreatePendingState();
     const runtime = await Session.loadRuntime();
-    const context = (twoFactor && twoFactor.two_step_verification_context) || runtime.twoStepContext || '';
+    const pendingRt = runtime.pending || Session.createPendingRuntime();
+    const context = (twoFactor && twoFactor.two_step_verification_context) || pendingRt.twoStepContext || '';
     if (context && verificationCode) {
       const normalizedCode = String(verificationCode).replace(/[\s-]+/g, '');
       const selected =
         normalizeTwoStepMethod((twoFactor && (twoFactor.selected_method || twoFactor.challenge)) || '') ||
-        normalizeTwoStepMethod(runtime.twoStepChallenge || '') ||
+        normalizeTwoStepMethod(pendingRt.twoStepChallenge || '') ||
         (/^\d{8}$/.test(normalizedCode) ? 'backup_codes' : 'totp');
       const verified = await verifyTwoStepCode(state, context, normalizedCode, selected);
       const extracted =
@@ -1454,14 +1520,14 @@
           : null);
       const finished = finishExtractedLogin(extracted, verified.json || verified);
       if (finished && finished.ok) {
-        await persistLogin(username, finished);
-        return finished;
+        const saved = await persistLogin(username, finished);
+        if (!saved || !saved.ok) {
+          return { ok: false, error: (saved && saved.error) || 'session_save_failed', errorCode: (saved && saved.error) || 'session_save_failed' };
+        }
+        return Object.assign({ accountId: saved.id, isUpdate: Boolean(saved.isUpdate) }, finished);
       }
       if (finished && finished.error === 'wrong_session_type') {
-        const latest = await Session.loadRuntime();
-        latest.twoStepContext = '';
-        latest.twoStepChallenge = '';
-        await Session.saveRuntime(latest);
+        await clearPendingTwoStep();
         return {
           ok: false,
           error: 'wrong_session_type',
@@ -1474,10 +1540,7 @@
         };
       }
       if (hasLoginSuccessPayload(verified.json || verified)) {
-        const latest = await Session.loadRuntime();
-        latest.twoStepContext = '';
-        latest.twoStepChallenge = '';
-        await Session.saveRuntime(latest);
+        await clearPendingTwoStep();
         return {
           ok: false,
           error: 'session_extract_failed',
@@ -1498,10 +1561,7 @@
       });
       const expired = classified.errorCode === 'two_factor_expired';
       if (expired) {
-        const latest = await Session.loadRuntime();
-        latest.twoStepContext = '';
-        latest.twoStepChallenge = '';
-        await Session.saveRuntime(latest);
+        await clearPendingTwoStep();
       }
       // Stay in the Bloks flow — never fall through to legacy accounts/two_factor_login without two_factor_identifier.
       return Object.assign({}, classified, {
@@ -1538,43 +1598,43 @@
     });
     const finished = finishLoginResponse(res, state);
     if (finished.ok) {
-      const next = await Session.loadSessionState();
-      next.username = username;
-      next.auth = {
-        bearer: finished.bearer,
-        dsUserId: finished.dsUserId,
-        sessionClientType: finished.sessionClientType,
-        rur: finished.rur || (next.auth && next.auth.rur) || '',
-        wwwClaim: finished.wwwClaim || (next.auth && next.auth.wwwClaim) || '',
-      };
-      await Session.saveSessionState(next);
+      const saved = await persistLogin(username, finished);
+      if (!saved || !saved.ok) {
+        return { ok: false, error: (saved && saved.error) || 'session_save_failed', errorCode: (saved && saved.error) || 'session_save_failed' };
+      }
+      return Object.assign({ accountId: saved.id, isUpdate: Boolean(saved.isUpdate) }, finished);
     }
     return finished;
   }
 
-  async function saveBearer(raw) {
+  async function saveBearer(raw, targetAccountId, apiProfileId) {
     const bearer = Session.normalizeBearer(raw);
     const meta = Session.parseBearerMeta(bearer);
     if (!meta.validFormat) return { ok: false, error: 'invalid_token' };
-    const state = await Session.loadSessionState();
-    state.auth = {
-      bearer,
-      dsUserId: meta.dsUserId,
-      sessionClientType: meta.sessionClientType,
-      rur: '',
-      wwwClaim: '',
-    };
-    await Session.saveSessionState(state);
+    if (!Session.isAcceptedSession(meta)) return { ok: false, error: 'wrong_session_type' };
     const runtime = await Session.loadRuntime();
-    runtime.blockedReason = '';
-    await Session.saveRuntime(runtime);
-    return { ok: true, ...meta };
+    const resolvedTarget = targetAccountId || (runtime.pending && runtime.pending.targetAccountId) || '';
+    const saved = await Session.promotePendingToAccount(
+      '',
+      { bearer, dsUserId: meta.dsUserId, sessionClientType: meta.sessionClientType, rur: '', wwwClaim: '' },
+      resolvedTarget,
+      { authSource: 'bearer', apiProfileId: apiProfileId || 'default' }
+    );
+    if (!saved || !saved.ok) return { ok: false, error: (saved && saved.error) || 'session_save_failed' };
+    fetchAccountProfile(saved.id, { force: true }).catch(() => {});
+    return { ok: true, accountId: saved.id, isUpdate: Boolean(saved.isUpdate), apiProfileId: saved.apiProfileId || 'default', ...meta };
   }
 
-  // Ask Instagram to end the session. Returns false when that was not confirmed.
-  async function revokeSession() {
-    const state = await Session.loadSessionState();
-    if (!state.auth || !state.auth.bearer) return true;
+  // Ask Instagram to end the selected account's session. Returns false when not confirmed.
+  async function revokeSession(accountId) {
+    let targetId = accountId;
+    if (!targetId) {
+      const summary = await Session.listAccountsSummary();
+      targetId = (summary.features.viewer && summary.features.viewer.accountId) || (summary.accounts[0] && summary.accounts[0].id) || '';
+    }
+    if (!targetId) return true;
+    const state = await Session.getAccountState(targetId);
+    if (!state || !state.auth || !state.auth.bearer) return true;
     try {
       const res = await Api.request('/api/v1/accounts/logout/', {
         method: 'POST',
@@ -1584,7 +1644,7 @@
           device_id: state.device.android_device_id,
           _uuid: state.device.uuid,
         },
-        state,
+        accountId: targetId,
       });
       const json = res.json || {};
       return Boolean((res.ok && json.status === 'ok') || json.message === 'login_required');
@@ -1593,46 +1653,56 @@
     }
   }
 
-  async function clearAuth() {
-    const state = await Session.loadSessionState();
-    state.auth = null;
-    state.username = '';
-    if (state.device) state.device.mid = '';
-    await Session.saveSessionState(state);
-    const runtime = await Session.loadRuntime();
-    runtime.commentCache = {};
-    runtime.blockedReason = '';
-    runtime.consecutiveFailures = 0;
-    runtime.twoStepContext = '';
-    runtime.twoStepChallenge = '';
-    await Session.saveRuntime(runtime);
-    const settings = await Session.loadSettings();
-    settings.paused = false;
-    await Session.saveSettings(settings);
+  async function clearAuth(accountId) {
+    let targetId = accountId;
+    if (!targetId) {
+      const summary = await Session.listAccountsSummary();
+      targetId = (summary.features.viewer && summary.features.viewer.accountId) || (summary.accounts[0] && summary.accounts[0].id) || '';
+    }
+    if (!targetId) return { ok: true, removed: false, remaining: 0 };
+    return Session.removeAccount(targetId);
   }
 
   async function setPaused(paused) {
+    await Session.updateSettings((settings) => {
+      settings.paused = Boolean(paused);
+    });
     const settings = await Session.loadSettings();
-    settings.paused = Boolean(paused);
-    await Session.saveSettings(settings);
     return { ok: true, paused: settings.paused };
   }
 
+  async function startAddAccount() {
+    await Session.resetPendingState('');
+    return { ok: true };
+  }
+
+  async function startReauthAccount(accountId) {
+    const state = await Session.getAccountState(accountId);
+    if (!state) return { ok: false, error: 'account_not_found' };
+    await Session.resetPendingState(accountId);
+    return { ok: true, accountId, username: state.username || '' };
+  }
+
   async function getStatus() {
-    const state = await Session.loadSessionState();
-    const runtime = await Session.loadRuntime();
-    const settings = await Session.loadSettings();
-    const meta = state.auth ? Session.parseBearerMeta(state.auth.bearer) : null;
-    const loggedIn = Boolean(state.auth && meta && meta.validFormat);
+    const summary = await Session.listAccountsSummary();
+    const viewer = summary.features.viewer || { enabled: false, accountId: '', active: false, reason: 'unassigned' };
+    const viewerAcct = summary.accounts.find((a) => a.id === viewer.accountId) || null;
+    const loggedIn = Boolean(viewerAcct && viewerAcct.valid);
     return {
       version: CONFIG.VERSION,
       loggedIn,
-      username: loggedIn ? String(state.username || '') : '',
-      sessionClientType: meta && meta.sessionClientType,
-      dsUserId: loggedIn && meta ? meta.dsUserId : '',
-      blockedReason: runtime.blockedReason || '',
-      lang: settings.lang || 'en',
-      paused: Boolean(loggedIn && settings.paused),
+      username: loggedIn ? viewerAcct.username : '',
+      sessionClientType: viewerAcct ? viewerAcct.sessionClientType : null,
+      dsUserId: loggedIn ? viewerAcct.dsUserId : '',
+      blockedReason: viewerAcct ? viewerAcct.blockedReason : '',
+      lang: summary.lang || 'en',
+      theme: summary.theme || 'dark',
+      animationsEnabled: summary.animationsEnabled !== false,
+      requestDelayMs: summary.requestDelayMs || CONFIG.REQUEST_DELAY_MS || 350,
+      paused: Boolean(summary.paused),
+      accounts: summary.accounts,
+      features: summary.features,
+      maxAccounts: summary.maxAccounts,
     };
   }
 
@@ -1643,7 +1713,10 @@
     clearAuth,
     revokeSession,
     setPaused,
+    startAddAccount,
+    startReauthAccount,
     getStatus,
+    fetchAccountProfile,
     fetchPasswordKeys,
     extractSessionFromText,
     caaPrepare,

@@ -1,32 +1,59 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mode="dark">
   <head>
     <meta charset="UTF-8" />
     <title>InstaWebMedia</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../icons/icon32.png" />
     <link rel="stylesheet" href="../lib/ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div>
-        <h1 id="title">InstaWebMedia</h1>
-        <p id="version" class="version"></p>
+    <div class="ambient-stage" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+    </div>
+
+    <main class="popup-card glass-panel">
+      <header class="popup-head">
+        <div class="popup-brand">
+          <span class="brand-squircle sm" aria-hidden="true">
+            <img class="brand-icon" src="../icons/icon128.png" alt="" width="28" height="28" decoding="async" />
+          </span>
+          <span id="title" class="popup-title">InstaWebMedia</span>
+          <span id="version" class="version-chip"></span>
+        </div>
+
+        <div id="status" class="radar-dot-wrap is-paused" title="..." aria-label="Status">
+          <span class="radar-ring" aria-hidden="true"></span>
+          <span class="radar-ring ring-2" aria-hidden="true"></span>
+          <span class="radar-dot" aria-hidden="true"></span>
+        </div>
+      </header>
+
+      <section id="updateBanner" class="banner" hidden>
+        <p id="updateBannerText"></p>
+        <div class="banner-actions">
+          <button id="openReleaseBtn" class="btn btn-ig btn-sm" type="button">Open release</button>
+          <button id="dismissUpdateBtn" class="btn btn-glass btn-sm" type="button">Dismiss</button>
+        </div>
+      </section>
+
+      <section id="featuresWrap" class="popup-rows" hidden></section>
+      <p id="emptyNote" class="empty-note" hidden></p>
+
+      <div class="popup-actions">
+        <button id="openSetup" class="btn btn-ig btn-full" type="button">Accounts &amp; Settings</button>
+        <button id="pauseBtn" class="btn btn-glass btn-full" type="button" hidden>Pause All</button>
       </div>
-    </header>
-    <section id="updateBanner" class="banner" hidden>
-      <p id="updateBannerText"></p>
-      <div class="banner-actions">
-        <button id="openReleaseBtn" type="button">Open release</button>
-        <button id="dismissUpdateBtn" class="secondary" type="button">Dismiss</button>
-      </div>
-    </section>
-    <p id="status" class="chip">...</p>
-    <p id="account" class="account" dir="ltr" hidden></p>
-    <button id="openSetup" type="button">Setup</button>
-    <button id="pauseBtn" class="secondary" type="button" hidden>Pause</button>
-    <button id="logoutBtn" class="danger" type="button" hidden>Disconnect</button>
-    <p id="message" class="message" hidden></p>
+
+      <p id="message" class="message" hidden></p>
+    </main>
+
+    <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
     <script src="../lib/i18n.js"></script>
+    <script src="../lib/toast.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

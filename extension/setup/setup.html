@@ -1,88 +1,628 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mode="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>InstaWebMedia Setup</title>
+    <title>InstaWebMedia</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../icons/icon32.png" />
     <link rel="stylesheet" href="../lib/ui.css" />
     <link rel="stylesheet" href="setup.css" />
   </head>
   <body>
-    <main class="shell">
-      <header class="topbar">
-        <div>
-          <p class="brand">InstaWebMedia</p>
-          <h1 id="title">Enable comment photos</h1>
-        </div>
-        <div class="top-actions">
-          <span id="version" class="version"></span>
-          <button id="langBtn" class="ghost" type="button">AR</button>
-        </div>
-      </header>
+    <div class="ambient-stage" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+    </div>
 
-      <section id="updateBanner" class="banner" hidden>
-        <p id="updateBannerText"></p>
-        <div class="banner-actions">
-          <button id="openReleaseBtn" type="button">Open release</button>
-          <button id="dismissUpdateBtn" class="secondary" type="button">Dismiss</button>
-        </div>
-      </section>
+    <main class="viewport-stage">
+      <div class="setup-canvas glass-panel">
+        <!-- Minimal Stripped-Down Header: Brand + Version on Start, ONLY Pulsing Radar Dot on End -->
+        <header class="setup-head">
+          <div class="setup-brand">
+            <span class="brand-squircle" aria-hidden="true">
+              <img class="brand-icon" src="../icons/icon128.png" alt="" width="34" height="34" decoding="async" />
+            </span>
+            <span class="brand-name">InstaWebMedia</span>
+            <span id="version" class="version-chip">v5.0.0</span>
+          </div>
 
-      <p id="desc" class="muted"></p>
-      <p id="status" class="chip"></p>
+          <div id="status" class="radar-dot-wrap is-paused" title="..." aria-label="Extension Status">
+            <span class="radar-ring" aria-hidden="true"></span>
+            <span class="radar-ring ring-2" aria-hidden="true"></span>
+            <span class="radar-dot" aria-hidden="true"></span>
+          </div>
+        </header>
 
-      <section id="connectedPanel" class="panel" hidden>
-        <p id="connectedTitle" class="panel-title"></p>
-        <p id="connectedAccount" class="account" dir="ltr"></p>
-        <p id="connectedNote" class="muted"></p>
-        <button id="pauseBtn" class="secondary" type="button">Pause</button>
-        <button id="replaceBtn" type="button">Use another account</button>
-        <button id="logoutBtn" class="danger" type="button">Disconnect</button>
-      </section>
+        <!-- 6-Page Pill Navigation -->
+        <nav class="nav-bar" role="tablist" aria-label="Dashboard Pages">
+          <button type="button" class="nav-tab active" data-page="accounts" role="tab" aria-selected="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span id="navAccountsLabel">Accounts</span>
+          </button>
+          <button type="button" class="nav-tab" data-page="features" role="tab" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="7"></rect><circle cx="16" cy="12" r="3"></circle></svg>
+            <span id="navFeaturesLabel">Features</span>
+          </button>
+          <button type="button" class="nav-tab" data-page="profiles" role="tab" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+            <span id="navProfilesLabel">API Profiles</span>
+          </button>
+          <button type="button" class="nav-tab" data-page="saved" role="tab" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+            <span id="navSavedLabel">Saved</span>
+          </button>
+          <button type="button" class="nav-tab" data-page="settings" role="tab" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span id="navSettingsLabel">Settings</span>
+          </button>
+          <button type="button" class="nav-tab" data-page="about" role="tab" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+            <span id="navAboutLabel">About</span>
+          </button>
+        </nav>
 
-      <section id="loginPanel" class="panel">
-        <p id="hint" class="muted"></p>
-        <form id="loginForm">
-          <label>
-            <span id="userLabel">Username</span>
-            <input id="username" name="username" autocomplete="username" />
-          </label>
-          <label>
-            <span id="passLabel">Password</span>
-            <input id="password" name="password" type="password" autocomplete="current-password" />
-          </label>
-          <label id="twoFactorWrap" hidden>
-            <span id="codeLabel">Verification code</span>
-            <input id="code" name="code" inputmode="numeric" />
-            <div class="two-factor-actions">
-              <button id="tryAnotherWayBtn" class="ghost" type="button" hidden>Try another way</button>
+        <!-- ==================== PAGE 1: ACCOUNTS ==================== -->
+        <section class="page-view" data-view="accounts" id="accountsPanel">
+          <div class="page-head">
+            <h2 id="accountsTitle" class="page-title">Connected Accounts</h2>
+            <button id="addAccountBtn" class="icon-btn ig-accent" type="button" title="Add Account" aria-label="Add Account">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+          </div>
+
+          <p id="noAccountsMsg" class="empty-state" hidden></p>
+          <div id="accountsList" class="account-list"></div>
+        </section>
+
+        <!-- ==================== PAGE 2: FEATURES ==================== -->
+        <section class="page-view hidden" data-view="features" id="featuresPanel">
+          <div class="flat-row master-row">
+            <div class="master-text">
+              <h4 id="masterTitle">Enable Extension</h4>
+              <p id="masterDesc">Quickly enable or pause all features on Instagram Web.</p>
             </div>
-            <div id="methodPicker" class="method-picker" hidden></div>
-            <p id="methodNotice" class="method-notice" hidden></p>
-          </label>
-          <p id="approvalHint" class="muted" hidden></p>
-          <p id="approvalDelayNotice" class="notice-warn" hidden></p>
-          <button id="loginBtn" type="submit">Connect</button>
-          <button id="approvedBtn" class="secondary" type="button" hidden>I approved on my phone</button>
-        </form>
-        <details>
-          <summary id="advancedLabel">Advanced: paste Bearer token</summary>
-          <input id="bearer" type="password" placeholder="Bearer IGT:2:..." />
-          <button id="saveTokenBtn" class="secondary" type="button">Save token</button>
-        </details>
-      </section>
+            <label class="switch">
+              <input id="masterToggle" type="checkbox" checked aria-label="Enable Extension" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
 
-      <div id="messageWrap" class="message-wrap">
-        <p id="message" class="message"></p>
-        <p id="messageDetail" class="message-detail" hidden></p>
+          <div id="featuresList" class="feature-grid"></div>
+        </section>
+
+        <!-- ==================== PAGE 3: API PROFILES ==================== -->
+        <section class="page-view hidden" data-view="profiles" id="profilesPanel">
+          <!-- Card 1: Profile Bar & Quick Actions -->
+          <div class="profile-card">
+            <div class="profile-toolbar">
+              <div id="profileChips" class="profile-chips"></div>
+              <div class="row-actions profile-actions">
+                <button id="openSmartImportBtn" class="icon-btn ig-accent" type="button" title="Smart Import" aria-label="Smart Import">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </button>
+                <button id="newProfileBtn" class="icon-btn" type="button" title="New Profile" aria-label="New Profile">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                </button>
+                <button id="dupProfileBtn" class="icon-btn" type="button" title="Duplicate Profile" aria-label="Duplicate Profile">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                </button>
+                <button id="exportSafeBtn" class="icon-btn" type="button" title="Export Safe Template" aria-label="Export Safe Template">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                </button>
+                <button id="resetDefaultProfileBtn" class="icon-btn" type="button" title="Reset Default" aria-label="Reset Default" hidden>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+                </button>
+                <button id="delProfileBtn" class="icon-btn danger" type="button" title="Delete Profile" aria-label="Delete Profile">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="profile-name-row">
+              <div class="mini-field profile-name-field">
+                <label for="profNameInput" id="profileNameLabel">Profile Name</label>
+                <input id="profNameInput" class="glass-input" type="text" maxlength="48" />
+              </div>
+              <button id="saveProfileBtn" class="btn btn-ig btn-sm save-profile-btn" type="button">Save Profile</button>
+            </div>
+          </div>
+
+          <!-- Card 2: User-Agent Builder -->
+          <div class="profile-card">
+            <div class="sub-head">
+              <span id="uaBuilderTitle" class="profile-card-title">User-Agent Builder</span>
+              <select id="devicePresetSelect" class="glass-select preset-select ltr" aria-label="Device Preset"></select>
+            </div>
+
+            <div class="ua-preview-box">
+              <div id="uaLivePreview" class="ua-preview-text"></div>
+              <button id="copyUaBtn" class="icon-btn" type="button" title="Copy User-Agent" aria-label="Copy User-Agent">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              </button>
+            </div>
+
+            <details class="profile-disclosure" open>
+              <summary class="disclosure-summary">
+                <span class="disclosure-title" id="uaGroupAppSystem">App &amp; System</span>
+                <span class="disclosure-chevron" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </summary>
+              <div class="disclosure-body">
+                <div class="fields-grid-ua">
+                  <div class="mini-field">
+                    <label for="uaAppVer">App Version</label>
+                    <input id="uaAppVer" type="text" class="glass-input ltr mono" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaVerCode">Version Code</label>
+                    <input id="uaVerCode" type="text" class="glass-input ltr mono" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaAndroid">Android</label>
+                    <input id="uaAndroid" type="text" class="glass-input ltr mono" list="dlAndroid" />
+                    <datalist id="dlAndroid"><option value="35/15"></option><option value="34/14"></option><option value="33/13"></option><option value="32/12"></option></datalist>
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaDpi">DPI</label>
+                    <input id="uaDpi" type="text" class="glass-input ltr mono" list="dlDpi" />
+                    <datalist id="dlDpi"><option value="420dpi"></option><option value="440dpi"></option><option value="480dpi"></option><option value="560dpi"></option></datalist>
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaRes">Resolution</label>
+                    <input id="uaRes" type="text" class="glass-input ltr mono" list="dlRes" />
+                    <datalist id="dlRes"><option value="1080x2400"></option><option value="1080x2340"></option><option value="1440x3120"></option><option value="1200x2670"></option></datalist>
+                  </div>
+                </div>
+
+                <div class="subgroup-divider">
+                  <span id="uaGroupHardwareLocale" class="sub-label">Hardware &amp; Locale</span>
+                </div>
+
+                <div class="fields-grid-ua">
+                  <div class="mini-field">
+                    <label for="uaManuf">Manufacturer</label>
+                    <input id="uaManuf" type="text" class="glass-input ltr" list="dlManuf" />
+                    <datalist id="dlManuf"><option value="Google"></option><option value="Samsung"></option><option value="OnePlus"></option><option value="Xiaomi"></option></datalist>
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaModel">Model</label>
+                    <input id="uaModel" type="text" class="glass-input ltr" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaDevice">Device</label>
+                    <input id="uaDevice" type="text" class="glass-input ltr mono" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaChipset">Chipset</label>
+                    <input id="uaChipset" type="text" class="glass-input ltr mono" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="uaLocale">Locale</label>
+                    <input id="uaLocale" type="text" class="glass-input ltr mono" list="dlLocale" />
+                    <datalist id="dlLocale"><option value="en_US"></option><option value="ar_SA"></option><option value="ar_EG"></option><option value="en_GB"></option></datalist>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Card 3: Device & Session Headers -->
+          <div class="profile-card">
+            <div class="sub-head">
+              <span id="headersTitle" class="profile-card-title">Device &amp; Session Headers</span>
+              <span id="headersCoreTitle" class="sub-label">Core Headers &amp; Pacing</span>
+            </div>
+
+            <div class="fields-grid-3">
+              <div class="mini-field">
+                <label for="hdrAppId">X-IG-App-ID</label>
+                <input id="hdrAppId" type="text" class="glass-input ltr mono" />
+              </div>
+              <div class="mini-field">
+                <label for="hdrBloks">X-Bloks-Version-Id</label>
+                <input id="hdrBloks" type="text" class="glass-input ltr mono" />
+              </div>
+              <div class="mini-field">
+                <label for="hdrConn">X-IG-Connection-Type</label>
+                <input id="hdrConn" type="text" class="glass-input ltr mono" list="dlConn" />
+                <datalist id="dlConn"><option value="WIFI"></option><option value="MOBILE(LTE)"></option><option value="MOBILE(5G)"></option></datalist>
+              </div>
+            </div>
+
+            <div class="fields-grid-2">
+              <div class="mini-field">
+                <label for="hdrLang" id="acceptLanguageLabel">Accept-Language</label>
+                <input id="hdrLang" type="text" class="glass-input ltr mono" dir="ltr" />
+              </div>
+              <div class="mini-field">
+                <label for="hdrDelay" id="requestDelayLabel">Request Delay (ms)</label>
+                <input id="hdrDelay" type="text" inputmode="numeric" dir="ltr" class="glass-input ltr mono" maxlength="4" placeholder="350" />
+              </div>
+            </div>
+
+            <details class="profile-disclosure nested">
+              <summary class="disclosure-summary">
+                <span class="disclosure-title" id="headersDeviceIdsTitle">Device Identifiers</span>
+                <span class="disclosure-chevron" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </summary>
+              <div class="disclosure-body">
+                <div class="fields-grid-3">
+                  <div class="mini-field">
+                    <label for="hdrAndroidId">X-IG-Android-ID</label>
+                    <input id="hdrAndroidId" type="text" class="glass-input ltr mono" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="hdrDeviceId">X-IG-Device-ID</label>
+                    <input id="hdrDeviceId" type="text" class="glass-input ltr mono" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="hdrFamilyId">X-IG-Family-Device-ID</label>
+                    <input id="hdrFamilyId" type="text" class="glass-input ltr mono" />
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="profile-disclosure nested secrets">
+              <summary class="disclosure-summary">
+                <span class="disclosure-title">
+                  <svg class="lock-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                  <span id="headersSecretsTitle">Sensitive Session Tokens</span>
+                </span>
+                <span class="disclosure-chevron" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </summary>
+              <div class="disclosure-body">
+                <div class="fields-grid-3">
+                  <div class="mini-field">
+                    <label for="hdrMid">X-MID</label>
+                    <div class="secret-wrap">
+                      <input id="hdrMid" type="password" class="glass-input ltr mono" />
+                      <button type="button" class="secret-eye" data-eye="hdrMid" aria-label="Toggle visibility">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="mini-field">
+                    <label for="hdrRur">IG-U-RUR</label>
+                    <div class="secret-wrap">
+                      <input id="hdrRur" type="password" class="glass-input ltr mono" />
+                      <button type="button" class="secret-eye" data-eye="hdrRur" aria-label="Toggle visibility">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="mini-field">
+                    <label for="hdrClaim">X-IG-WWW-Claim</label>
+                    <div class="secret-wrap">
+                      <input id="hdrClaim" type="password" class="glass-input ltr mono" />
+                      <button type="button" class="secret-eye" data-eye="hdrClaim" aria-label="Toggle visibility">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Card 4: Quick Diagnostics (Collapsed Footer Card) -->
+          <details class="profile-card profile-disclosure">
+            <summary class="disclosure-summary">
+              <span class="disclosure-title">
+                <span id="diagTitle">Quick Diagnostics</span>
+                <span id="diagCountBadge" class="count-pill ltr">0</span>
+              </span>
+              <span class="disclosure-chevron" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </summary>
+            <div class="disclosure-body">
+              <div class="diag-toolbar">
+                <div class="row-actions">
+                  <button id="copyDiagBtn" class="icon-btn" type="button" title="Copy Sanitized Diagnostics" aria-label="Copy Sanitized Diagnostics">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1"></rect></svg>
+                  </button>
+                  <button id="clearDiagBtn" class="icon-btn danger" type="button" title="Clear Diagnostics" aria-label="Clear Diagnostics">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>
+                  </button>
+                </div>
+              </div>
+              <div id="diagList" class="diag-list ltr"></div>
+            </div>
+          </details>
+        </section>
+
+        <!-- ==================== PAGE 4: SAVED MEDIA ==================== -->
+        <section class="page-view hidden" data-view="saved" id="savedPanel">
+          <div class="page-head saved-head">
+            <div class="saved-head-meta">
+              <h2 id="savedTitle" class="page-title">Saved Media</h2>
+              <span id="savedSummaryText" class="version-chip ltr">0 items · 0 KB</span>
+            </div>
+            <button id="clearSavedBtn" class="btn btn-danger btn-sm" type="button" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>
+              <span id="clearSavedLabel">Clear All</span>
+            </button>
+          </div>
+
+          <div class="saved-toolbar">
+            <div id="savedFilterSeg" class="seg-group" role="tablist" aria-label="Saved Media Filters">
+              <button type="button" class="seg-opt active" data-saved-filter="all" role="tab" aria-selected="true">
+                <span id="savedTabAllLabel">All</span>
+                <span id="savedCountAll" class="count-pill ltr">0</span>
+              </button>
+              <button type="button" class="seg-opt" data-saved-filter="image" role="tab" aria-selected="false">
+                <span id="savedTabImagesLabel">Images</span>
+                <span id="savedCountImages" class="count-pill ltr">0</span>
+              </button>
+              <button type="button" class="seg-opt" data-saved-filter="gif" role="tab" aria-selected="false">
+                <span id="savedTabGifsLabel">GIFs</span>
+                <span id="savedCountGifs" class="count-pill ltr">0</span>
+              </button>
+            </div>
+
+            <div class="saved-search-wrap">
+              <svg class="saved-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <input id="savedSearchInput" class="glass-input saved-search-input" type="search" maxlength="80" placeholder="Search title, GIPHY ID, format, or size..." />
+            </div>
+          </div>
+
+          <p id="savedEmptyMsg" class="empty-state" hidden></p>
+          <div id="savedMediaGrid" class="saved-media-grid"></div>
+        </section>
+
+        <!-- ==================== PAGE 5: SETTINGS ==================== -->
+        <section class="page-view hidden" data-view="settings" id="settingsPanel">
+          <div class="settings-stack">
+            <div class="flat-row setting-row">
+              <div class="setting-info">
+                <h4 id="setLangTitle">Language</h4>
+                <p id="setLangDesc">Switch interface language and layout direction (RTL / LTR).</p>
+              </div>
+              <div id="langSeg" class="seg-group">
+                <button type="button" class="seg-opt" data-lang="ar">العربية</button>
+                <button type="button" class="seg-opt active" data-lang="en">English</button>
+              </div>
+            </div>
+
+            <div class="flat-row setting-row">
+              <div class="setting-info">
+                <h4 id="setThemeTitle">Theme</h4>
+                <p id="setThemeDesc">Choose Dark, Light, or Auto appearance for Popup &amp; Dashboard.</p>
+              </div>
+              <div id="themeSeg" class="seg-group">
+                <button id="themeAutoBtn" type="button" class="seg-opt" data-theme="auto">Auto</button>
+                <button id="themeDarkBtn" type="button" class="seg-opt active" data-theme="dark">Dark</button>
+                <button id="themeLightBtn" type="button" class="seg-opt" data-theme="light">Light</button>
+              </div>
+            </div>
+
+            <div class="flat-row setting-row">
+              <div class="setting-info">
+                <h4 id="setMotionTitle">Animations &amp; Effects</h4>
+                <p id="setMotionDesc">Enabled by default even if OS motion is reduced.</p>
+              </div>
+              <label class="switch">
+                <input id="motionToggle" type="checkbox" checked aria-label="Animations & Effects" />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <div class="flat-row setting-row">
+              <div class="setting-info">
+                <h4 id="setPacingTitle">Request Pacing</h4>
+                <p id="setPacingDesc">Default delay between API requests to avoid rate limits.</p>
+              </div>
+              <div id="pacingSeg" class="seg-group">
+                <button id="paceNormalBtn" type="button" class="seg-opt active" data-pacing="350">Normal (350ms)</button>
+                <button id="paceSafeBtn" type="button" class="seg-opt" data-pacing="600">Safe (600ms)</button>
+                <button id="paceConsBtn" type="button" class="seg-opt" data-pacing="900">Conservative (900ms)</button>
+              </div>
+            </div>
+
+            <div class="flat-row setting-row">
+              <div class="setting-info">
+                <h4 id="setCacheTitle">Local Cache</h4>
+                <p id="cacheCountText">0 cached media · 0 post capabilities</p>
+              </div>
+              <button id="clearCacheBtn" class="icon-btn danger" type="button" title="Clear Cache" aria-label="Clear Cache">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>
+              </button>
+            </div>
+
+            <div class="flat-row setting-row">
+              <div class="setting-info">
+                <h4 id="setBackupTitle">Safe Settings Backup</h4>
+                <p id="setBackupDesc">Export or import preferences &amp; safe profile templates (no tokens or cookies).</p>
+              </div>
+              <div class="row-actions">
+                <button id="exportSettingsBtn" class="icon-btn" type="button" title="Export Safe Settings" aria-label="Export Safe Settings">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                </button>
+                <button id="importSettingsBtn" class="icon-btn" type="button" title="Import Safe Settings" aria-label="Import Safe Settings">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </button>
+                <input id="importSettingsInput" class="hidden" type="file" accept=".json,application/json" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 5: ABOUT & SIMPLE UPDATE ==================== -->
+        <section class="page-view hidden" data-view="about" id="aboutPanel">
+          <div class="flat-row about-hero">
+            <p id="aboutDesc"></p>
+            <div class="about-meta-row">
+              <span class="quiet-hint">
+                <strong class="creator-name">DEVTE544</strong>
+              </span>
+              <div class="about-actions">
+                <button id="openGithubBtn" class="btn btn-glass btn-sm" type="button" title="GitHub" aria-label="GitHub">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path></svg>
+                  <span id="openGithubLabel">GitHub</span>
+                </button>
+                <button id="openIssuesBtn" class="btn btn-glass btn-sm about-issue-btn" type="button" title="Report an Issue" aria-label="Report an Issue">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                  <span id="openIssuesLabel">Report an Issue</span>
+                </button>
+                <button id="openLicenseBtn" class="btn btn-glass btn-sm" type="button" title="MIT License" aria-label="MIT License">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                  <span id="openLicenseLabel">MIT License</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flat-row thanks-card">
+            <h4 id="specialThanksTitle" class="thanks-title">Special Thanks</h4>
+            <div id="specialThanksList" class="thanks-grid"></div>
+          </div>
+
+          <div class="update-card">
+            <div class="update-top">
+              <div class="update-info">
+                <h4>
+                  <span id="updTitle">Updates</span>
+                  <span id="updVersionChip" class="version-chip">v5.0.0</span>
+                </h4>
+                <p id="updateStatus">Check GitHub for a newer release.</p>
+              </div>
+              <button id="checkUpdatesBtn" class="btn btn-glass btn-sm" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                <span id="checkUpdatesLabel">Check for updates</span>
+              </button>
+            </div>
+
+            <div id="updateBanner" class="update-actions" hidden>
+              <button id="downloadReleaseBtn" class="btn btn-ig btn-sm" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span id="downloadReleaseLabel">Download Update</span>
+              </button>
+              <button id="openReleaseBtn" class="btn btn-glass btn-sm" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+                <span id="openReleaseLabel">GitHub Release</span>
+              </button>
+              <button id="dismissUpdateBtn" class="subtle-link-btn" type="button">Dismiss</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Shared Inline Message (moves into modal while Add Account is open) -->
+        <div id="messageWrap" class="message-wrap">
+          <p id="message" class="message"></p>
+          <p id="messageDetail" class="message-detail" hidden></p>
+        </div>
       </div>
-
-      <footer class="footer">
-        <button id="checkUpdatesBtn" class="ghost" type="button">Check for updates</button>
-        <p id="updateStatus" class="muted"></p>
-      </footer>
     </main>
+
+    <!-- Add Account / Reconnect Frosted Modal Overlay -->
+    <div id="loginPanel" class="overlay" hidden>
+      <div class="dialog glass-panel" role="dialog" aria-modal="true" aria-labelledby="loginPanelTitle">
+        <div class="modal-head">
+          <h3 id="loginPanelTitle" class="modal-title">Add Account</h3>
+          <button id="cancelAddBtn" class="icon-btn round" type="button" aria-label="Close" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="auth-tabs" role="tablist">
+            <button id="loginTabCredentials" class="auth-tab active" type="button" role="tab" aria-selected="true" aria-controls="credentialsPanel">Account</button>
+            <button id="loginTabToken" class="auth-tab" type="button" role="tab" aria-selected="false" aria-controls="tokenPanel">Bearer Token</button>
+          </div>
+
+          <div id="credentialsPanel" class="field-stack" role="tabpanel" aria-labelledby="loginTabCredentials">
+            <p id="hint" class="quiet-hint"></p>
+            <form id="loginForm" class="field-stack">
+              <div>
+                <label class="field-label" for="username" id="userLabel">Username</label>
+                <input id="username" class="glass-input ltr" name="username" autocomplete="username" />
+              </div>
+              <div>
+                <label class="field-label" for="password" id="passLabel">Password</label>
+                <input id="password" class="glass-input ltr" name="password" type="password" autocomplete="current-password" />
+              </div>
+
+              <div id="twoFactorWrap" class="two-factor-wrap field-stack" hidden>
+                <div>
+                  <label class="field-label" for="code" id="codeLabel">Verification code</label>
+                  <input id="code" class="glass-input ltr" name="code" inputmode="numeric" />
+                </div>
+                <div class="two-factor-actions">
+                  <button id="tryAnotherWayBtn" class="btn btn-glass btn-sm" type="button" hidden>Try another way</button>
+                </div>
+                <div id="methodPicker" class="method-picker" hidden></div>
+                <p id="methodNotice" class="method-notice" hidden></p>
+              </div>
+
+              <p id="approvalHint" class="quiet-hint" hidden></p>
+              <p id="approvalDelayNotice" class="quiet-hint warn" hidden></p>
+
+              <div>
+                <label class="field-label" for="loginProfileSelect" id="lblLoginBindProfile">Bind Matching API Profile</label>
+                <select id="loginProfileSelect" class="glass-select"></select>
+              </div>
+
+              <div class="modal-foot-inline">
+                <button id="approvedBtn" class="btn btn-glass btn-sm" type="button" hidden>I approved on my phone</button>
+                <button id="loginBtn" class="btn btn-ig btn-sm" type="submit">Connect</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="tokenPanel" class="field-stack" role="tabpanel" aria-labelledby="loginTabToken" hidden>
+            <div>
+              <label class="field-label" for="bearer" id="advancedLabel">Bearer Token</label>
+              <input id="bearer" class="glass-input ltr mono" type="password" placeholder="Bearer IGT:2:..." />
+            </div>
+            <div>
+              <label class="field-label" for="bearerProfileSelect" id="lblBindProfile">Bind Matching API Profile</label>
+              <select id="bearerProfileSelect" class="glass-select"></select>
+            </div>
+            <div class="modal-foot-inline">
+              <button id="saveTokenBtn" class="btn btn-ig btn-sm" type="button">Save token</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Smart Import Frosted Modal -->
+    <div id="smartImportOverlay" class="overlay" hidden>
+      <div class="dialog glass-panel" role="dialog" aria-modal="true" aria-labelledby="smartImportTitle">
+        <div class="modal-head">
+          <h3 id="smartImportTitle" class="modal-title">Smart Header Import</h3>
+          <button id="closeSmartImportBtn" class="icon-btn round" type="button" aria-label="Close">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="field-label" for="smartImportInput" id="smartImportDesc">Paste Raw HTTP Headers, cURL command, or instagrapi settings.json.</label>
+          <textarea id="smartImportInput" class="glass-textarea ltr" placeholder="User-Agent: Instagram 459.1.0.56.68 Android (...)"></textarea>
+          <p id="smartImportStatus" class="quiet-hint" hidden></p>
+        </div>
+        <div class="modal-foot modal-foot-split">
+          <button id="loadSampleBtn" class="btn btn-glass btn-sm" type="button">Load Sample</button>
+          <div class="row-actions">
+            <button id="cancelSmartImportBtn" class="btn btn-glass btn-sm" type="button">Cancel</button>
+            <button id="parseImportBtn" class="btn btn-ig btn-sm" type="button">Parse &amp; Fill Fields</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+    <script src="../lib/config.js"></script>
+    <script src="../lib/api-profiles.js"></script>
     <script src="../lib/i18n.js"></script>
+    <script src="../lib/toast.js"></script>
+    <script src="../lib/confirm.js"></script>
     <script src="setup.js"></script>
   </body>
 </html>

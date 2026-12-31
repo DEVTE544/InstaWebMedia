@@ -60,7 +60,7 @@
     state.device.usdidSpki = b64(spki);
     state.device.usdidKid = kid;
     state.device.usdidRegistered = false;
-    await root.IGCMSession.saveSessionState(state);
+    await root.IGCMSession.saveAccountState(state);
     return state.device;
   }
 
@@ -145,7 +145,7 @@
       .map((key) => data[key])
       .find((value) => value && typeof value === 'object');
     state.device.usdidRegistered = Boolean(registration && registration.success);
-    await root.IGCMSession.saveSessionState(state);
+    await root.IGCMSession.saveAccountState(state);
     return state.device.usdidRegistered;
   }
 
