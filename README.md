@@ -2,7 +2,7 @@
 
 # InstaWebMedia
 
-### View & Post Photos, GIFs & Stickers in Instagram Web Comments
+### View & Post Photos, GIFs in Instagram Web Comments
 
 <!-- Language Switcher -->
 <p>
