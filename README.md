@@ -1,8 +1,10 @@
 <div align="center">
 
+<img src="./extension/icons/icon128.png" width="96" height="96" alt="InstaWebMedia Logo" />
+
 # InstaWebMedia
 
-### View & Post Photos, GIFs in Instagram Web Comments
+### View, Post & Save Photos and GIFs in Instagram Web Comments
 
 <!-- Language Switcher -->
 <p>
@@ -13,7 +15,7 @@
 <!-- Project Badges -->
 <p>
   <a href="https://github.com/DEVTE544/InstaWebMedia/releases/latest"><img src="https://img.shields.io/github/v/release/DEVTE544/InstaWebMedia?style=flat-square&color=0095F6&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Manifest_V3-Chromium_Extension-F7DF1E?style=flat-square&logo=javascript&logoColor=000" alt="Chromium Manifest V3 Extension" />
+  <img src="https://img.shields.io/badge/Chrome_%7C_Brave_%7C_Edge-Manifest_V3-F7DF1E?style=flat-square&logo=googlechrome&logoColor=000" alt="Chromium Manifest V3 Extension" />
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/DEVTE544/InstaWebMedia?style=flat-square&color=2ECC71&label=License" alt="MIT License" /></a>
 </p>
 
@@ -27,150 +29,128 @@
 <!-- Quick Navigation -->
 <p>
   <a href="#features">Features</a> •
-  <a href="#how-it-works">How It Works</a> •
   <a href="#installation">Installation</a> •
-  <a href="#setup">Setup</a> •
-  <a href="#security--privacy">Security</a> •
-  <a href="#troubleshooting--faq">FAQ</a>
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#privacy--security">Privacy & Security</a> •
+  <a href="#faq">FAQ</a>
 </p>
 
 </div>
 
 ---
 
-**InstaWebMedia** is an open-source Chromium **Manifest V3** extension that restores **attached photos, GIFs, and stickers inside Instagram Web comments** (`www.instagram.com`)—replacing *"Photo available on the app"* / *"الصورة متوفرة على التطبيق"* placeholders—and lets you **post photo, GIF, and reply comments** directly from the desktop browser with multi-account separation, a unified lightbox, and a local Saved Media library.
-
-## At a Glance
-
-| Property | Value |
-| :--- | :--- |
-| **Architecture** | Chromium Manifest V3 (Background Service Worker + Declarative Net Request + IndexedDB) |
-| **Comments Endpoints** | `i.instagram.com/api/v1/media/{mediaId}/comments/`, `child_comments/`, `inline_child_comments/`, `stream_comments/` |
-| **Posting Endpoints** | `rupload_igphoto/`, `media/configure_to_comment/`, `media/{id}/comment/`, `creatives/story_media_search_keyed_format/`, `media/{mediaId}/info/` |
-| **Multi-Account & Roles** | Up to `10` Android accounts with independent **Comment Media Viewer** & **Comment Media Poster** assignment (auto-migrates `v4.2.0` single sessions) |
-| **Authentication & 2FA** | Android CAA login (or `Bearer IGT:2:...` paste) with phone approval polling, Authenticator (`TOTP`), `WhatsApp`, `SMS`, and Backup codes |
-| **Saved Media Library** | Local IndexedDB (`iwm_favorites_v1`) for up to `100` favorite images (`Blob`, up to `4 MB` each) and `100` GIFs, isolated from cache clearing |
-| **Dashboard & UI** | Responsive 6-tab flat glassmorphism dashboard (`Accounts`, `Features`, `API Profiles`, `Saved`, `Settings`, `About`), official transparent icons (`16`/`32`/`48`/`128`), top-center toasts, zero native dialogs |
-| **UI Languages & Themes** | English (`EN`, default, `LTR`) & Arabic (`AR`, `RTL`), Dark / Light / Auto themes, plus per-site IG theme sync |
-| **Dependencies** | Zero remote scripts, zero `eval`, zero WASM (local vanilla JS + bundled RSA PKCS#1 v1.5) |
-| **License** | MIT |
+On desktop browsers, Instagram replaces comment photos with *"Photo available on the app"* and hides photo/GIF posting controls. **InstaWebMedia** brings the full comment media experience to **Instagram Web** (`www.instagram.com`)—letting you **view**, **post**, and **save** photos, GIFs, stickers, and replies right from your browser.
 
 ---
 
 ## Features
 
-- **Automatic Comment Media Rendering & Deep Replies:** Detects English and Arabic media placeholders across posts, modals, and Reels, recursively harvests `child_comments`, paginates `inline_child_comments/` (up to `3` reply pages) and post comments (`6` pages max), and renders the highest-resolution image, GIF, or sticker.
-- **In-Page Photo, GIF & Reply Comment Posting:** Injects language-independent `GIF` and `Photo` buttons into feed, modal, and Reels comment composers with proactive post-capability detection, an active-account badge (`Posting as @...`) plus web-tab mismatch notice, live comment insertion, and working instant `Reply` buttons across classic and modern layouts.
-- **Full-Composer Blurred Loading Overlay:** While a Photo or GIF comment is uploading or posting, the entire active composer is covered by a theme-aware blurred loading overlay (`backdrop-filter: blur(5px)`) with a React-safe interaction lock (`aria-busy="true"`, blocking duplicate inputs/clicks while passing `Escape` through to Reels drawers) and guaranteed cleanup.
-- **Unified Lightbox & Persistent Favorites (`iwm_favorites_v1`):** Click any comment photo or GIF (restored or native) to open the unified lightbox with **Add to Favorites (`★`)**, **Download**, **Copy image**, and **Copy link**. Saved images are stored offline as Blobs in IndexedDB (`iwm_favorites_v1`) so expired CDN links never break your library, and clearing cache never deletes Saved Media.
-- **Saved GIFs & Photo Library Composers:** The **GIF** picker offers **Trending & Search** (cached in `chrome.storage.session` for `12` minutes / `25` entries with lazy loading) and **Favorites** tabs using verified `giphy_media_id` values. The **Photo** composer opens directly into your **Saved Images** library alongside **Upload from device** and local Canvas JPEG conversion/resizing.
-- **Multi-Account Separation & Per-Feature Controls:** Connect up to `10` Android accounts with isolated device IDs, queues, and cooldowns—for example, assign a secondary account to **Comment Media Viewer** and another account to **Comment Media Poster**—with account profile pictures (`24px` in Setup and Popup), global **Pause all / Resume all**, and seamless automatic migration from `v4.2.0`.
-- **Responsive 6-Tab Glassmorphism Dashboard & Official Icons:** Includes **Accounts**, **Features**, **API Profiles**, **Saved**, **Settings**, and **About**, responsive across desktop and narrow viewports in both `LTR` and `RTL`, featuring top-center glassmorphic toasts, glassmorphic `IGCMConfirm` confirmation dialogs (**0** native `alert`/`confirm`/`prompt`), and official transparent icons (`16`, `32`, `48`, `128`).
-- **API Profiles, Smart Import & Sanitized Diagnostics:** Customize User-Agent (`10` synced fields + device presets), headers, and per-profile request delay; import Raw HTTP headers, `cURL`, or `instagrapi` `settings.json` (automatically stripping Bearer tokens and cookies); export Safe Templates or Safe Settings Backups via `showSaveFilePicker`; isolate concurrent profile requests via a `withUserAgent` DNR mutex; and inspect a 60-entry sanitized diagnostic log with redacted IDs.
-- **Smart Auth, 2FA & Error Handling:** Supports phone-app approval polling (`7.5s`–`15s` backoff with `25s` delayed hint), **Authenticator (`TOTP`)**, **WhatsApp**, **SMS**, and **8-digit backup codes**, structured Bloks action error classification, and masked `HTTP 404 "Not Found"` challenge detection in `api.js`.
-- **Session-Bounded Caching & Update Checks:** Per-account serialized request queues (`350ms` default spacing, `600ms`/`900ms` presets), `15s` timeout (`30s` uploads), `60s` cooldown on `HTTP 429`, bounded session caches (`3000` comments, `500` post capabilities), and 12-hour SemVer update checks against `api.github.com`.
+### View Comment Media Effortlessly
+- **Automatic Restoration:** Instantly replaces *"Photo available on the app"* placeholders with crisp, high-resolution photos, GIFs, and stickers across feed posts, pop-up modals, and Reels.
+- **Nested Replies Support:** Automatically loads media hidden inside threaded comment replies so you never miss a reaction.
 
----
+### Post Photos, GIFs & Replies from Desktop
+- **Built-In Composer Controls:** Adds clean **Photo** and **GIF** buttons directly inside Instagram's comment bar across posts, modals, and Reels.
+- **GIF Trending & Search:** Browse trending GIFs, search in real time, or pick from your saved favorites.
+- **Smart Upload & Smooth Loading:** Upload photos directly from your device or your Saved library, with a full-composer blurred loading overlay that prevents accidental double-posting until your comment is live.
+- **Instant Live Insertion:** Newly posted media comments appear right away with working **Reply** buttons.
 
-## How It Works
+### Unified Lightbox & Offline Saved Library
+- **Click to Preview:** Open any comment photo or GIF in a clean lightbox to **Download**, **Copy image**, **Copy link**, or **Favorite (`★`)**.
+- **Always-Available Saved Media:** Favorite photos are stored offline right inside your browser so expired Instagram links never break your collection—and clearing temporary cache never touches your saved library.
 
-On desktop browsers, `www.instagram.com` strips photo attachments from comment responses server-side and returns only a `placeholder_text` field—even if Android headers are spoofed with a web session cookie (`:10:`).
+### Multi-Account Separation
+- **Up to 10 Accounts:** Connect multiple accounts and independently assign which account **Views** comment media and which account **Posts** comments.
+- **Safety Reminders:** See which account you're posting as (`Posting as @...`) with an automatic heads-up if your open Instagram tab is signed into a different account.
+- **One-Click Pause:** Pause or resume the extension globally at any time from the toolbar popup or dashboard.
 
-**InstaWebMedia** operates strictly inside **Manifest V3** in three stages:
-
-1. **DOM Detection & Composer Injection:** `extension/content/instagram.js` observes comment placeholders (`MutationObserver`) and detects active comment composers by structure (feed forms, modals, and Reels drawers), communicating exclusively via an 18-message allowlist.
-2. **Cookie-Isolated Android API Requests:** The background service worker applies dynamic `declarativeNetRequest` (`modifyHeaders`) rules scoped to extension `xmlhttprequest` calls targeting `i.instagram.com` and `b.i.instagram.com`—protected by a `withUserAgent` mutex per active API Profile—while sending `fetch(..., { credentials: "omit" })` and `Authorization: Bearer IGT:2:...`. Web `:10:` sessions are always rejected.
-   ```text
-   GET  https://i.instagram.com/api/v1/media/{mediaId}/comments/?can_support_threading=true&permalink_enabled=true
-   POST https://i.instagram.com/rupload_igphoto/{entityName}  ->  POST /api/v1/media/configure_to_comment/
-   POST https://i.instagram.com/api/v1/media/{targetId}/comment/  (GIF via giphy_media_id)
-   ```
-3. **Media Extraction, Posting & Local Storage:** Extracts highest-resolution comment candidates (excluding profile avatars), normalizes uploaded photos locally to JPEG via Canvas (max `20 MB` raw input / `8 MB` JPEG / `2048px` upload limit), caches transient media in `chrome.storage.session`, and stores user-favorited images and GIFs locally in `iwm_favorites_v1` IndexedDB.
-
----
-
-## Requirements
-
-- A Chromium desktop browser: Chrome, Brave, or Edge.
-- One or more Instagram accounts (a secondary account is recommended for **Comment Media Viewer** on public posts).
+### Modern, Responsive Dashboard
+- **Bilingual & Theme-Aware:** Full **English (`LTR`)** and **Arabic (`RTL`)** support, **Dark / Light / Auto** themes, an **Animations** toggle, and a responsive glassmorphism layout that adapts cleanly to narrow windows.
+- **Power-User Tools:** Built-in **API Profiles** customization, smart settings import, safe settings backup/export, and quick sanitized diagnostics.
 
 ---
 
 ## Installation
 
-### Option 1 — Download the Release Zip (Recommended)
+Works on **Google Chrome**, **Brave**, **Microsoft Edge**, and other Chromium desktop browsers.
 
-1. Go to [**Releases (Latest)**](https://github.com/DEVTE544/InstaWebMedia/releases/latest) and download **`InstaWebMedia-extension.zip`**.
-2. Extract the zip to a permanent folder (the extracted root contains `manifest.json`).
-3. Open `chrome://extensions`, `brave://extensions`, or `edge://extensions`.
-4. Enable **Developer mode**.
+1. Download **`InstaWebMedia-extension.zip`** from [**Releases (Latest)**](https://github.com/DEVTE544/InstaWebMedia/releases/latest).
+2. Extract the zip file to a permanent folder on your computer.
+3. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
+4. Turn on **Developer mode** in the top-right corner.
 5. Click **Load unpacked** and select the extracted folder.
-6. Pin **InstaWebMedia** to your toolbar for quick access.
+6. Pin **InstaWebMedia** to your browser toolbar for quick access.
 
-### Option 2 — From Source (Developers)
+<details>
+<summary><strong>Install from Source (Developers)</strong></summary>
 
-1. Clone this repository.
-2. Open `chrome://extensions`, `brave://extensions`, or `edge://extensions`.
-3. Enable **Developer mode**.
-4. Click **Load unpacked** and select the repository's `extension/` folder.
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/DEVTE544/InstaWebMedia.git
+   ```
+2. Open your browser's Extensions page and enable **Developer mode**.
+3. Click **Load unpacked** and select the `extension/` folder inside the repository.
 
-> [!NOTE]
-> The previous Tampermonkey/Violentmonkey UserScript (`InstaWebMedia.user.js`) remains in the repository strictly as a frozen legacy archive (`v3.3.0`) and is no longer actively updated.
+> *Note: The older Tampermonkey UserScript (`InstaWebMedia.user.js`, v3.3.0) remains in the repository as a frozen legacy archive and is no longer updated.*
 
----
-
-## Setup
-
-> [!IMPORTANT]
-> Browser web `sessionid` cookies (client type `:10:`) **do not work** against `i.instagram.com`. The extension creates or stores Android sessions locally on your device.
-
-1. Open [instagram.com](https://www.instagram.com/) and click **Enable Photos** next to a comment placeholder, or click the **InstaWebMedia** toolbar icon → **Manage accounts & settings** to open the 6-tab dashboard.
-2. In **Accounts**, click **`+`** (**Add account**) to connect an account via username/password or paste an Android `Bearer IGT:2:...` token, and optionally bind a matching **API Profile**. Leave the username field empty until you type it yourself.
-3. Passwords are encrypted locally once using bundled RSA PKCS#1 v1.5 + AES-256-GCM and discarded immediately. If Instagram asks for 2FA, approve from **Notifications** in the Instagram mobile app or click **Try another way** to use **Authenticator app**, **WhatsApp**, **SMS**, or an **8-digit backup code**.
-4. Open **Features** to toggle **Comment Media Viewer** and **Comment Media Poster** independently and assign the desired account to each role (you can keep using your main account in the browser tab while a secondary account handles **Viewer**).
-5. Use **API Profiles**, **Saved**, **Settings** (Language `EN`/`AR`, Theme `Auto`/`Dark`/`Light`, Animations, Request Pacing, Local Cache, and Safe Settings Backup), and **About** (Special Thanks & Updates) as needed.
-6. Clicking **Disconnect** removes the selected account locally and calls Instagram's logout endpoint (`POST /api/v1/accounts/logout/`) to revoke the session on Instagram's servers.
-
-> [!WARNING]
-> **Posting notice:** **Comment Media Poster** always posts under the account assigned to **Poster** in **Features**. If your open Instagram Web tab is logged into a different account, the composer displays a mismatch reminder before posting.
+</details>
 
 ---
 
-## Security & Privacy
+## Quick Start
+
+1. **Open the Dashboard:** Click the **InstaWebMedia** icon in your toolbar → **Manage accounts & settings** (or click **Enable Photos** next to any comment placeholder on Instagram).
+2. **Connect an Account:** In **Accounts**, click **`+`** to sign in with your Instagram username & password (or paste an existing Android session token).
+   - If two-factor authentication (2FA) is enabled, approve the login from **Notifications** in the Instagram mobile app, or click **Try another way** to use an **Authenticator app**, **WhatsApp**, **SMS**, or an **8-digit backup code**.
+3. **Choose Your Roles:** Open **Features** to turn **Comment Media Viewer** and **Comment Media Poster** on or off, and pick which account handles each role. *(Tip: Many users assign a secondary account to **Viewer** while keeping their main account for browsing or posting.)*
+4. **Enjoy Instagram Web:** Refresh your Instagram tab—comment photos and GIFs will load automatically, and **Photo** / **GIF** buttons will appear in comment boxes.
+5. **Disconnect Anytime:** Clicking **Disconnect** in **Accounts** removes the account locally and logs the session out on Instagram's servers.
+
+---
+
+## Privacy & Security
+
+- **100% Local on Your Device:** Your sessions, settings, and saved media stay strictly in your browser—there are no external servers, analytics, or tracking.
+- **Passwords Are Never Stored:** Your password is encrypted once locally during login and discarded immediately.
+- **Minimal Permissions:** Requests only the minimum browser access needed to work on Instagram and check GitHub for updates (no access to your browser cookies or other websites).
+- **Open Source:** Fully auditable vanilla JavaScript with zero remote scripts.
 
 > [!CAUTION]
-> **Never share your `Bearer IGT:2:...` token or commit it to GitHub.** Treat it exactly like a live login session cookie for your Instagram account.
+> **Never share your login token (`Bearer IGT:2:...`) with anyone or post it online.** Treat it just like your Instagram password.
 
-- **Trusted-Context Storage & IndexedDB Isolation:** Durable sessions (`iwm_session_v4`), settings (`iwm_settings_v4`), and API profiles (`iwm_api_profiles_v1`) live in `chrome.storage.local` locked via `chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })`, keeping tokens inaccessible to content scripts and web pages. Ephemeral caches (`iwm_runtime_v4`, `iwm_gif_cache_v1`) live in `chrome.storage.session`, and favorite media (`iwm_favorites_v1`) stays in extension-origin IndexedDB.
-- **Strict Content Script Message Allowlist:** The background service worker validates `sender.id === chrome.runtime.id` and `^https://(?:www\.)?instagram\.com/` on all `18` allowlisted `CONTENT_MESSAGES`, blocking arbitrary external origins and non-allowlisted extension actions (`LOGIN`, `SAVE_BEARER`, `TWO_STEP_*`, `EXPORT_SAFE_SETTINGS`, etc.).
-- **Strict Content Security Policy (CSP):** Extension pages enforce:
-  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://*.cdninstagram.com https://*.fbcdn.net https://*.fbsbx.com https://*.giphy.com; connect-src https://i.instagram.com https://b.i.instagram.com https://api.github.com https://*.cdninstagram.com https://*.fbcdn.net https://*.fbsbx.com https://*.giphy.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'`
-  with **zero** remote scripts, **zero** `eval`, **zero** WASM, **zero** `innerHTML`, **zero** inline styles, and **zero** native browser `alert`/`confirm`/`prompt` dialogs.
-- **CDN Hostname Allowlist & Redirect Re-Verification:** Media fetches validate strict `https:` CDN hostnames (`cdninstagram.com`, `fbcdn.net`, `fbsbx.com`, `giphy.com`), exclude avatar paths, re-verify `res.url` after any HTTP redirect, enforce byte limits (`4 MB` saved images, `8 MB` JPEG uploads, `10 MB` downloads), validate GitHub release links (`https://github.com/DEVTE544/InstaWebMedia/...`), and clean up `ObjectURL`s and fetch timers in `finally`.
-- **Least-Privilege Permissions:** Requests only `storage` and `declarativeNetRequestWithHostAccess` (**no `cookies` permission**), with `host_permissions` strictly locked to the 4 approved hosts: `www.instagram.com`, `i.instagram.com`, `b.i.instagram.com`, and `api.github.com`.
-- **Zero Sensitive Logging & Sanitized Exports:** Passwords are never stored or logged; Smart Import and Safe Backups strip Bearer tokens, cookies, and device secrets; and Quick Diagnostics automatically redacts numeric/composite media IDs.
+<details>
+<summary><strong>Technical Architecture & Security Details (For Developers)</strong></summary>
+
+- **Manifest V3 & Cookie Isolation:** Uses a Background Service Worker + `declarativeNetRequestWithHostAccess` (no `cookies` permission) with `credentials: "omit"` to send isolated Android API requests (`i.instagram.com` / `b.i.instagram.com`) without touching your web browser session.
+- **Locked Host Permissions:** Strictly limited to `www.instagram.com`, `i.instagram.com`, `b.i.instagram.com`, and `api.github.com`.
+- **Trusted-Context Storage:** Sessions and settings are stored in `chrome.storage.local` with `TRUSTED_CONTEXTS` access level (inaccessible to content scripts and web pages). Temporary caches live in `chrome.storage.session`, and offline favorite media lives in extension-origin IndexedDB.
+- **Strict Content Security Policy (CSP):** Zero remote scripts, zero `eval`, zero WASM, zero `innerHTML`, zero inline styles, and zero native browser `alert`/`confirm`/`prompt` dialogs.
+- **Input & Network Hardening:** Enforces strict `https:` CDN hostname allowlists (`cdninstagram.com`, `fbcdn.net`, `fbsbx.com`, `giphy.com`) with post-redirect re-verification, `sender.id` + `instagram.com` origin validation on all content-script messages, validated GitHub release URLs, and sanitized diagnostics/exports that strip tokens and cookies.
+
+</details>
 
 ---
 
-## Troubleshooting & FAQ
+## FAQ
 
-| Issue / Question | Cause & Solution |
+| Question / Issue | Quick Answer |
 | :--- | :--- |
-| **Photo or GIF button is disabled on a post** | The post owner disabled comments or GIF comments, or Instagram marked commenting disabled for the assigned Poster account. |
-| **Warning says Web tab and Poster account differ** | You are browsing Instagram Web on one account while **Comment Media Poster** is assigned to another account under **Features**. Reassign **Poster** if you want to comment from your active account. |
-| **Cannot favorite or re-post an older GIF comment** | Instagram occasionally omits the `giphy_media_id` field on older GIF attachments, preventing safe re-posting via `gif_params`. |
-| **No phone approval notification arrives** | Open the Instagram mobile app → **Notifications**, or wait ~25s for the delayed hint and click **Try another way** to switch to **WhatsApp**, **Authenticator app**, **SMS**, or a **backup code**. |
-| **Wrong password or checkpoint error** | Double-check credentials (`bad_password`) or complete the checkpoint inside the official Instagram app/browser first, then reconnect. |
-| **Requests stopped (`HTTP 429` or `401`/`404 Not Found`)** | `HTTP 429` triggers a `60s` cooldown; `HTTP 401` or a masked `HTTP 404 "Not Found"` marks the session expired until you click **Reconnect** in **Accounts**. |
-| **A pasted token is rejected (`:10:`)** | Web browser sessions (client type `:10:`) are rejected by `i.instagram.com`. Use an Android session instead. |
-| **Very old comments don't show images** | Automatic pagination is capped at `6` post pages and `3` `inline_child_comments` reply pages per post to stay within rate limits. |
-| **Extension still shows old UI after updating** | Reload the unpacked extension in `chrome://extensions` (or replace it with the newly extracted `v5.0.0` folder) and refresh open Instagram tabs. |
+| **Why are the Photo or GIF buttons disabled on a post?** | The post author turned off comments or media comments for that post, or Instagram restricted commenting for the selected account. |
+| **I see a warning that my browser tab and Poster account don't match.** | You're browsing Instagram on one account while **Comment Media Poster** is assigned to another account. Open **Features** to switch the assigned Poster account if needed. |
+| **I didn't receive the 2FA login notification on my phone.** | Open the Instagram mobile app → **Notifications**, or wait ~25 seconds and click **Try another way** to use **WhatsApp**, **Authenticator app**, **SMS**, or a **backup code**. |
+| **Photos stopped loading or I see a session expired notice.** | Instagram occasionally expires sessions or asks for a security check. Open **Accounts** and click **Reconnect** (or complete any security prompt in the official Instagram app first). |
+| **Why can't I favorite or re-post a specific older GIF?** | Instagram omits the GIF identifier on some older GIF comments, so they can be viewed but not saved or re-posted. |
+| **I updated the extension, but still see the old version.** | Open `chrome://extensions`, click the **Reload** icon on **InstaWebMedia** (or replace the folder with the newly extracted zip), and refresh your Instagram tabs. |
 
 ---
+
+## Special Thanks
+
+Special thanks to [**instagrapi**](https://github.com/subzeroid/instagrapi) and [**Daniel Jackson (`@danieljcksn`)**](https://github.com/danieljcksn) for their contributions and inspiration.
 
 ## Disclaimer
 
-This project is **unofficial** and is not affiliated with, endorsed by, or connected to Instagram or Meta Platforms, Inc. It is provided for personal and educational use; users are solely responsible for complying with Instagram's Terms of Service.
+This project is **unofficial** and is not affiliated with, endorsed by, or connected to Instagram or Meta Platforms, Inc. It is provided for personal and educational use; users are responsible for complying with Instagram's Terms of Service.
 
 ---
 
